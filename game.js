@@ -23,7 +23,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const cleanName = (n) => String(n || "").replace(/[<>&"'`]/g, "").trim().slice(0, 16);
   const TYPE_ICON = { weapon: "⚔️", armor: "🛡️", spell: "🔮", item: "🧪" };
-  const TARGET_LABEL = { enemy: "1 enemy", self: "self", all_enemies: "all enemies", any: "anyone", all: "everyone" };
+  const TARGET_LABEL = { enemy: "1 enemy", self: "you or ally", all_enemies: "all enemies", any: "anyone", all: "everyone" };
 
   // =================================================================
   //  Shared rule helpers (work on full players and on snapshots)
@@ -32,6 +32,8 @@
   const sameTeam = (a, b) => a.id === b.id || (a.team != null && a.team === b.team);
   const hasStatusFlag = (p, flag) => Object.keys(p.status || {}).some((k) => STATUSES[k]?.[flag]);
   const needsChosenTarget = (c) => ["enemy", "any"].includes(cardTarget(c));
+  // "self" buffs go to you by default but may be handed to a teammate instead.
+  const allowsChosenTarget = (c) => needsChosenTarget(c) || cardTarget(c) === "self";
   const comboPower = (main, extras) => [main, ...extras].reduce((s, c) => s + (c.power || 0), 0);
   function canUse(p, c) {
     if (c.type === "armor") return false;
@@ -45,6 +47,7 @@
     if (!user || !card || !t || !t.alive) return false;
     const k = cardTarget(card);
     if (k === "enemy") return !sameTeam(user, t);
+    if (k === "self") return sameTeam(user, t); // yourself or a teammate
     return k === "any";
   }
   function describeEffect(e) {
@@ -80,7 +83,7 @@
   let lobby = [];      // host: { id, name, color, team, kind: host|remote|ai, conn }
   let nextId = 1;
   let view = null;     // the snapshot this browser renders
-  const ui = { req: null, done: null, mode: "idle", selected: null, combo: [] };
+  const ui = { req: null, done: null, mode: "idle", selected: null, combo: [], target: null, defend: null };
 
   // =================================================================
   //  HOST: game state & engine
@@ -230,7 +233,7 @@
 
   function resolveTargets(p, card, chosen) {
     const t = cardTarget(card);
-    if (t === "self") return [p];
+    if (t === "self") return [chosen || p];
     if (t === "all_enemies") return enemiesOf(p);
     if (t === "all") return state.players.filter((x) => x.alive);
     return chosen ? [chosen] : [];
@@ -294,6 +297,9 @@
       if (needsChosenTarget(card)) {
         target = state.players.find((x) => x.id === a.target);
         if (!isValidTarget(p, card, target)) return pray();
+      } else if (cardTarget(card) === "self" && a.target != null) {
+        const t = state.players.find((x) => x.id === a.target);
+        if (isValidTarget(p, card, t)) target = t; // handed to a teammate
       }
       let extras = [];
       if (card.type === "weapon" && Array.isArray(a.extras)) {
@@ -636,14 +642,14 @@
   // =================================================================
   //  UI: requests from the engine (turn / defend / merchant)
   // =================================================================
-  function resetUi() { ui.req = null; ui.done = null; ui.mode = "idle"; ui.selected = null; ui.combo = []; }
+  function resetUi() { ui.req = null; ui.done = null; ui.mode = "idle"; ui.selected = null; ui.combo = []; ui.target = null; ui.defend = null; }
 
   function showRequest(req, respond) {
     ui.req = req;
     ui.done = (ans) => { resetUi(); hideModal(); renderGame(); respond(ans); };
     ui.selected = null; ui.combo = [];
     if (req.kind === "turn") { ui.mode = "pick"; renderGame(); }
-    else if (req.kind === "defend") showDefendModal(req);
+    else if (req.kind === "defend") { ui.mode = "defend"; ui.defend = { req, chosen: new Set(), seq: ++defendSeq }; renderGame(); }
     else if (req.kind === "merchant") showMerchantModal(req);
   }
 
@@ -659,50 +665,6 @@
       row.append(ce);
     });
     return row;
-  }
-
-  function showDefendModal(req) {
-    const self = me();
-    const usable = (self?.hand || []).filter((c) => req.usable.includes(c.uid));
-    const att = viewPlayer(req.attacker);
-    const chosen = new Set();
-    const box = openModal(req.reflected ? "!! REFLECTED !!" : "!! INCOMING ATTACK !!");
-    const elInfo = ELEMENTS[req.element];
-
-    const inc = el("div", "modal-section incoming");
-    inc.append(el("div", "section-label",
-      `${att ? nm(att) : "Someone"} ${req.reflected ? "bounced an attack back at you" : "attacks you"} with:`));
-    const row1 = el("div", "incoming-row");
-    if (req.cards?.length) row1.append(cardRow(req.cards, true));
-    row1.append(el("div", "power-burst", `${req.power}${elInfo?.icon ? " " + elInfo.icon : ""}`));
-    inc.append(row1);
-    inc.append(el("div", "small",
-      (req.magic ? "✨ Magic attack: only ✦ armor can block it. " : "⚔️ Physical attack. ") +
-      (req.element && req.element !== "none" ? `${elInfo.label} armor blocks DOUBLE!` : "")));
-
-    const arm = el("div", "modal-section");
-    arm.append(el("div", "section-label", "Pick your armor (click to select, click again to unselect):"));
-    const row = el("div", "hand"); row.style.minHeight = "auto"; row.style.justifyContent = "center";
-    const summary = el("div", "dmg-preview");
-    const upd = () => {
-      const b = [...chosen].reduce((s, c) => s + armorValue(c, req.element), 0);
-      if ([...chosen].some((c) => c.reflect) && !req.reflected) summary.innerHTML = "💠 You will REFLECT the attack!";
-      else {
-        const take = Math.max(0, req.power - b);
-        summary.innerHTML = take === 0 ? `🛡️ Blocking ${b}: <span style="color:#006600">FULLY BLOCKED!</span>`
-          : `🛡️ Blocking <b>${b}</b>, so you take <span class="dmg" style="color:#cc0000">${take}</span> damage`;
-      }
-    };
-    for (const c of usable) {
-      const ce = cardEl(c, true);
-      ce.onclick = () => { chosen.has(c) ? chosen.delete(c) : chosen.add(c); ce.classList.toggle("selected"); upd(); };
-      row.appendChild(ce);
-    }
-    arm.append(row);
-    const btn = el("button", "btn big", "Confirm");
-    btn.onclick = () => ui.done({ armor: [...chosen].map((c) => c.uid) });
-    upd();
-    box.append(inc, arm, summary, btn);
   }
 
   function showMerchantModal(req) {
@@ -739,23 +701,71 @@
 
   function onHandClick(card) {
     const self = me();
+    if (ui.mode === "defend" && ui.defend) {
+      if (!ui.defend.req.usable.includes(card.uid)) {
+        return flash(card.type !== "armor" ? "Only armor can block." : "Only ✦ magic armor can block a magic attack.");
+      }
+      const ch = ui.defend.chosen;
+      ch.has(card.uid) ? ch.delete(card.uid) : ch.add(card.uid);
+      return renderGame();
+    }
     if (!ui.req || ui.req.kind !== "turn" || !self) return;
     if (ui.mode === "discard") return ui.done({ type: "discard", card: card.uid });
-    if (ui.mode === "target" && ui.selected?.uid === card.uid) { ui.mode = "pick"; ui.selected = null; ui.combo = []; return renderGame(); }
+    if (ui.mode === "target" && ui.selected?.uid === card.uid) { ui.mode = "pick"; ui.selected = null; ui.combo = []; ui.target = null; return renderGame(); }
     if (ui.mode === "target" && ui.selected?.type === "weapon" && card.type === "weapon" && card.addon) {
       const i = ui.combo.findIndex((c) => c.uid === card.uid);
       i >= 0 ? ui.combo.splice(i, 1) : ui.combo.push(card);
       return renderGame();
     }
     if (!canUse(self, card)) return flash(card.type === "armor" ? "Armor is used when you're attacked." : "You can't use that right now.");
+    // Select the card and aim it straight away: attacks at a random enemy,
+    // buffs at yourself. Click another player to re-aim, then click your side
+    // of the battlefield (or the aimed player) to go.
     ui.combo = [];
-    if (needsChosenTarget(card)) { ui.mode = "target"; ui.selected = card; renderGame(); }
-    else ui.done({ type: "use", card: card.uid });
+    ui.mode = "target"; ui.selected = card;
+    ui.target = defaultTarget(self, card);
+    renderGame();
+  }
+
+  function defaultTarget(self, card) {
+    if (cardTarget(card) === "self") return self.id;
+    if (!needsChosenTarget(card)) return null; // hits everyone / all enemies: no single aim
+    const pool = view.players.filter((p) => isValidTarget(self, card, p) && !sameTeam(self, p));
+    const fallback = view.players.filter((p) => isValidTarget(self, card, p));
+    return pick(pool.length ? pool : fallback)?.id ?? null;
   }
 
   function onPlayerClick(t) {
     if (ui.mode !== "target" || !isValidTarget(me(), ui.selected, t)) return;
-    ui.done({ type: "use", card: ui.selected.uid, target: t.id, extras: ui.combo.map((c) => c.uid) });
+    if (ui.target === t.id) return confirmPlay(); // clicking the aimed player again = go
+    ui.target = t.id;
+    renderGame();
+  }
+
+  // Lock in the chosen armor (none = take the hit).
+  function confirmDefend() {
+    if (ui.mode !== "defend" || !ui.defend) return;
+    ui.done({ armor: [...ui.defend.chosen] });
+  }
+
+  // What the chosen armor would do against the incoming attack.
+  function defendSummary() {
+    const { req, chosen } = ui.defend;
+    const cards = (me()?.hand || []).filter((c) => chosen.has(c.uid));
+    if (cards.some((c) => c.reflect) && !req.reflected) return { cards, html: "💠 REFLECT!" };
+    const b = cards.reduce((s, c) => s + armorValue(c, req.element), 0);
+    const take = Math.max(0, req.power - b);
+    return { cards, html: take === 0 ? `🛡 ${b}: FULLY BLOCKED!` : cards.length ? `🛡 ${b}: you take ${take}` : `you take ${take}` };
+  }
+
+  // Use the selected card on the aimed target.
+  function confirmPlay() {
+    if (ui.mode !== "target" || !ui.selected) return;
+    const self = me();
+    const needs = needsChosenTarget(ui.selected);
+    const t = ui.target != null ? viewPlayer(ui.target) : null;
+    if (needs && !isValidTarget(self, ui.selected, t)) return flash("Pick a target first.");
+    ui.done({ type: "use", card: ui.selected.uid, target: allowsChosenTarget(ui.selected) ? ui.target : undefined, extras: ui.combo.map((c) => c.uid) });
   }
 
   function flash(msg) {
@@ -767,7 +777,7 @@
   //  Visual effects
   // =================================================================
   const playerEls = new Map();
-  let lastPlay = null, stageKey = null, playSeq = 0;
+  let lastPlay = null, stageKey = null, playSeq = 0, defendSeq = 0;
 
   function centerOf(e) {
     const r = e.getBoundingClientRect();
@@ -802,16 +812,31 @@
   function playFx(kind, d) {
     switch (kind) {
       case "play":
-        lastPlay = { ...d, seq: ++playSeq };
-        stageKey = null;
+        lastPlay = { ...d, seq: ++playSeq, defense: {} };
         renderStage();
-        flyBetween(playerEls.get(d.player), $("#stage-body"), "🃏", "projectile", 380);
+        flyBetween(playerEls.get(d.player), (stageSides().mine(d.player) || !me() ? $("#stage-left") : $("#stage-right")), "🃏", "projectile", 380);
         break;
-      case "strike": flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420); break;
-      case "reflect": flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420); break;
+      case "strike":
+        // The defender has made their choice once the hit lands.
+        if (lastPlay && (lastPlay.targets || []).includes(d.to)) {
+          lastPlay.defense[d.to] = lastPlay.defense[d.to] || { cards: [], amount: 0 };
+          renderStage();
+        }
+        flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420);
+        break;
+      case "reflect":
+        if (lastPlay?.defense[d.from]) { lastPlay.defense[d.from].reflected = true; renderStage(); }
+        flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420);
+        break;
       case "damage": floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake"); break;
       case "heal": if (d.amount > 0) { floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
-      case "block": floatText(d.target, `🛡 ${d.amount}`, "block"); break;
+      case "block":
+        if (lastPlay && (lastPlay.targets || []).includes(d.target)) {
+          lastPlay.defense[d.target] = { ...(lastPlay.defense[d.target] || {}), cards: d.cards || [], amount: d.amount };
+          renderStage();
+        }
+        floatText(d.target, `🛡 ${d.amount}`, "block");
+        break;
       case "nodmg": setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
       case "status": floatText(d.target, d.icon, "status"); break;
       case "ko": setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
@@ -824,6 +849,7 @@
   function showScreen(name) {
     for (const s of ["start", "lobby", "game"]) $(`#${s}-screen`).classList.toggle("hidden", s !== name);
     $("#room-badge").textContent = net.code && name !== "start" ? `ROOM: ${net.code}` : "";
+    $("#fake-loader").classList.toggle("hidden", name === "game"); // joke loader goes away once the battle starts
   }
   function winTitle(title, onClose) {
     const t = el("div", "win-title", `<span>${esc(title)}</span>`);
@@ -851,7 +877,7 @@
   function resetBoard() {
     $("#players-left").innerHTML = ""; $("#players-right").innerHTML = ""; playerEls.clear();
     lastPlay = null; stageKey = null;
-    $("#stage-body").innerHTML = "";
+    $("#stage-left").innerHTML = ""; $("#stage-right").innerHTML = "";
   }
   function onGameStart() {
     resetUi(); clearLog(); hideModal(); resetBoard(); showScreen("game"); bumpCounter();
@@ -931,6 +957,7 @@
       d.classList.toggle("dead", !p.alive);
       const tgt = ui.mode === "target" && isValidTarget(self, ui.selected, p);
       d.classList.toggle("targetable", tgt);
+      d.classList.toggle("aimed", ui.mode === "target" && aimedIds(self).includes(p.id));
       d.onclick = tgt ? () => onPlayerClick(p) : null;
       const statuses = Object.entries(p.status).map(([k, t]) => `<span title="${esc(STATUSES[k]?.label || k)}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ");
       d.innerHTML = `
@@ -942,40 +969,125 @@
     }
   }
 
+  // Who the currently selected card would hit.
+  function aimedIds(self) {
+    if (ui.mode !== "target" || !ui.selected || !self) return [];
+    const k = cardTarget(ui.selected);
+    if (k === "all_enemies") return view.players.filter((p) => p.alive && !sameTeam(self, p)).map((p) => p.id);
+    if (k === "all") return view.players.filter((p) => p.alive).map((p) => p.id);
+    return ui.target != null ? [ui.target] : [];
+  }
+
+  // The battlefield is split by team: your side (Sketch) on the left, the
+  // enemies (Government) on the right. Attacks show on the attacker's side,
+  // blocks on the defender's side.
+  function stageSides() {
+    const anchor = me() || view?.players[0];
+    const mine = (id) => { const p = viewPlayer(id); return !!(p && anchor && sameTeam(anchor, p)); };
+    return { L: $("#stage-left"), R: $("#stage-right"), mine };
+  }
+
+  function defenseSlot(t, d, power) {
+    const slot = el("div", "defense-slot");
+    slot.append(el("div", "stage-label", nm(t)));
+    if (!d) slot.append(el("div", "stage-empty", power != null ? "defending..." : "target"));
+    else if (d.cards?.length) {
+      slot.append(cardRow(d.cards, true));
+      slot.append(el("div", "stage-total block-total", d.reflected ? "💠 REFLECTED!" : `🛡 BLOCKS ${d.amount}`));
+    } else slot.append(el("div", "stage-empty", "no armor!"));
+    return slot;
+  }
+
   function renderStage() {
-    const body = $("#stage-body");
-    let key, build;
-    if (ui.mode === "target" && ui.selected) {
-      key = `sel:${ui.selected.uid}:${ui.combo.map((c) => c.uid).join(",")}`;
-      build = () => {
-        body.append(el("div", "stage-label", "Your move:"));
-        body.append(cardRow([ui.selected, ...ui.combo], false));
+    const { L, R, mine } = stageSides();
+    let lKey, lBuild, rKey, rBuild;
+
+    if (ui.mode === "defend" && ui.defend) {
+      // You're being attacked: their cards on the right, your armor on the left.
+      const { req, seq } = ui.defend;
+      const att = viewPlayer(req.attacker);
+      const elInfo = ELEMENTS[req.element];
+      rKey = `inc:${seq}`;
+      rBuild = () => {
+        R.append(el("div", "stage-label", `${att ? nm(att) : "Someone"} ${req.reflected ? "bounces it back at you!" : "attacks you!"}`));
+        if (req.cards?.length) R.append(cardRow(req.cards, true));
+        R.append(el("div", "stage-total", `⚔ ${req.power}${elInfo?.icon ? " " + elInfo.icon : ""}`));
+        R.append(el("div", "small stage-note",
+          (req.magic ? "✨ Magic: only ✦ armor blocks it." : "⚔️ Physical attack.") +
+          (req.element && req.element !== "none" ? ` ${elInfo.label} armor blocks double!` : "")));
+      };
+      const sum = defendSummary();
+      lKey = `def:${seq}:${sum.cards.map((c) => c.uid).join(",")}`;
+      lBuild = () => {
+        L.append(el("div", "stage-label", "Your defense"));
+        if (sum.cards.length) L.append(cardRow(sum.cards, false));
+        else L.append(el("div", "stage-empty", "pick armor from your hand"));
+        L.append(el("div", "stage-total block-total", sum.html));
+      };
+    } else if (ui.mode === "target" && ui.selected) {
+      // Your move: your cards on the left, enemy targets on the right.
+      const aimed = aimedIds(me()).map(viewPlayer).filter(Boolean);
+      const friends = aimed.filter((p) => mine(p.id)), foes = aimed.filter((p) => !mine(p.id));
+      lKey = `sel:${ui.selected.uid}:${ui.combo.map((c) => c.uid).join(",")}:${friends.map((p) => p.id).join(",")}`;
+      lBuild = () => {
+        L.append(el("div", "stage-label", "Your move:"));
+        L.append(cardRow([ui.selected, ...ui.combo], false));
         if (ui.selected.type === "weapon") {
           let element = ui.selected.element || "none";
           for (const x of ui.combo) if (x.element && x.element !== "none") element = x.element;
-          body.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${ELEMENTS[element]?.icon || ""}`));
+          L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${ELEMENTS[element]?.icon || ""}`));
         }
-        body.append(el("div", "stage-label blink", "▲ click a target above ▲"));
+        if (friends.length) L.append(el("div", "stage-label", `➜ 🎯 ${friends.map((p) => p.id === net.myId ? "you" : nm(p)).join(", ")}`));
+      };
+      rKey = `aim:${foes.map((p) => p.id).join(",")}`;
+      rBuild = () => {
+        if (!foes.length) { R.append(el("div", "stage-empty", "")); return; }
+        const slots = el("div", "slots");
+        for (const t of foes) {
+          const slot = el("div", "defense-slot");
+          slot.append(el("div", "stage-label", `🎯 ${nm(t)}`));
+          slot.append(el("div", "stage-empty", "target"));
+          slots.append(slot);
+        }
+        R.append(slots);
       };
     } else if (lastPlay) {
-      key = `play:${lastPlay.seq}`;
-      build = () => {
-        const who = viewPlayer(lastPlay.player);
-        const targets = (lastPlay.targets || []).map(viewPlayer).filter(Boolean);
-        const tText = targets.length && !(targets.length === 1 && targets[0].id === lastPlay.player)
-          ? ` <span class="arrow">➜</span> ${targets.map(nm).join(", ")}` : "";
-        body.append(el("div", "stage-label", `${who ? nm(who) : "?"} plays${tText}`));
-        body.append(cardRow(lastPlay.cards || [], true));
-        if (lastPlay.power != null && (lastPlay.cards || []).length > 1) body.append(el("div", "stage-total", `TOTAL ⚔ ${lastPlay.power}`));
+      // Last card played: attacker's cards on their side, blocks on the other.
+      const who = viewPlayer(lastPlay.player);
+      const attLeft = mine(lastPlay.player) || !me();
+      const A = attLeft ? L : R, D = attLeft ? R : L;
+      const targets = (lastPlay.targets || []).map(viewPlayer).filter(Boolean);
+      const sameSide = targets.filter((t) => t.id !== lastPlay.player && mine(t.id) === mine(lastPlay.player));
+      const otherSide = targets.filter((t) => mine(t.id) !== mine(lastPlay.player));
+      const aKey = `play:${lastPlay.seq}:${JSON.stringify(sameSide.map((t) => lastPlay.defense[t.id] || null))}`;
+      const aBuild = () => {
+        A.append(el("div", "stage-label", `${who ? nm(who) : "?"} plays`));
+        A.append(cardRow(lastPlay.cards || [], true));
+        if (lastPlay.power != null && (lastPlay.cards || []).length > 1) A.append(el("div", "stage-total", `TOTAL ⚔ ${lastPlay.power}`));
+        if (sameSide.length) A.append(el("div", "stage-label", `➜ ${sameSide.map(nm).join(", ")}`));
       };
+      const dKey = `play:${lastPlay.seq}:${JSON.stringify(otherSide.map((t) => lastPlay.defense[t.id] || null))}`;
+      const dBuild = () => {
+        if (!otherSide.length) return;
+        const slots = el("div", "slots");
+        for (const t of otherSide) slots.append(defenseSlot(t, lastPlay.defense[t.id], lastPlay.power));
+        D.append(slots);
+      };
+      if (attLeft) { lKey = "A" + aKey; lBuild = aBuild; rKey = "D" + dKey; rBuild = dBuild; }
+      else { rKey = "A" + aKey; rBuild = aBuild; lKey = "D" + dKey; lBuild = dBuild; }
     } else {
-      key = "empty";
-      build = () => body.append(el("div", "stage-empty", "~ the battlefield is quiet... 4 now ~"));
+      lKey = rKey = "empty";
+      lBuild = rBuild = () => {};
     }
-    if (key === stageKey) return;
-    stageKey = key;
-    body.innerHTML = "";
-    build();
+
+    stageKey = stageKey || {};
+    if (lKey !== stageKey.l) { stageKey.l = lKey; L.innerHTML = ""; lBuild(); }
+    if (rKey !== stageKey.r) { stageKey.r = rKey; R.innerHTML = ""; rBuild(); }
+
+    // While picking a move or blocking, your side of the battlefield is the "go" button.
+    const armed = (ui.mode === "target" && !!ui.selected) || (ui.mode === "defend" && !!ui.defend);
+    L.classList.toggle("armed", armed);
+    L.onclick = !armed ? null : ui.mode === "defend" ? confirmDefend : confirmPlay;
   }
 
   function renderGame() {
@@ -986,28 +1098,38 @@
 
     const hand = $("#hand"); hand.innerHTML = "";
     const active = ui.req?.kind === "turn" && ["pick", "target", "discard"].includes(ui.mode);
+    const defending = ui.mode === "defend" && !!ui.defend;
     for (const c of self?.hand || []) {
-      const usable = active && (ui.mode === "discard" || canUse(self, c) || (ui.mode === "target" && c.addon && c.type === "weapon"));
+      const usable = defending ? ui.defend.req.usable.includes(c.uid)
+        : active && (ui.mode === "discard" || canUse(self, c) || (ui.mode === "target" && c.addon && c.type === "weapon"));
       const ce = cardEl(c, usable);
-      if (ui.selected?.uid === c.uid) ce.classList.add("selected");
+      if (ui.selected?.uid === c.uid || (defending && ui.defend.chosen.has(c.uid))) ce.classList.add("selected");
       if (ui.combo.some((x) => x.uid === c.uid)) ce.classList.add("combo");
-      if (active) ce.onclick = () => onHandClick(c);
+      if (active || defending) ce.onclick = () => onHandClick(c);
       hand.appendChild(ce);
     }
     if (!(self?.hand || []).length) hand.append(el("div", "stage-empty", self && !self.alive ? "(ur out!!)" : "(no cards)"));
 
     const ctr = $("#controls"); ctr.innerHTML = "";
     const hint = $("#hint");
-    if (active && ui.mode === "pick") {
+    if (defending) {
+      hint.textContent = "!! You're under attack !! Click armor in your hand to block, then click your side of the battlefield.";
+      const go = el("button", "btn", ui.defend.chosen.size ? "🛡 Block" : "Take the hit");
+      go.onclick = confirmDefend;
+      ctr.append(go);
+    } else if (active && ui.mode === "pick") {
       hint.textContent = "YOUR TURN!! Click a card to use it.";
       const pray = el("button", "btn", "🙏 Pray (draw 1)"); pray.onclick = () => ui.done({ type: "pray" });
       const dis = el("button", "btn", "Discard & draw"); dis.onclick = () => { ui.mode = "discard"; renderGame(); };
       ctr.append(pray, dis);
     } else if (active && ui.mode === "target") {
-      hint.textContent = ui.selected.type === "weapon"
-        ? `Choose a target for ${ui.selected.name}. Click Combo add-on weapons to stack them, or click the card again to cancel.`
-        : `Choose a target for ${ui.selected.name} by clicking a player.`;
-      const cancel = el("button", "btn", "Cancel"); cancel.onclick = () => { ui.mode = "pick"; ui.selected = null; ui.combo = []; renderGame(); };
+      const k = cardTarget(ui.selected);
+      const aimText = k === "self" ? "Aimed at you (click a teammate to give it to them)."
+        : needsChosenTarget(ui.selected) ? "Aimed at a random enemy (click another enemy to change)."
+        : "Hits all of them.";
+      hint.textContent = `${ui.selected.name}: ${aimText} Click your side of the battlefield to go.` +
+        (ui.selected.type === "weapon" ? " Click Combo add-ons to stack them." : "");
+      const cancel = el("button", "btn", "Cancel"); cancel.onclick = () => { ui.mode = "pick"; ui.selected = null; ui.combo = []; ui.target = null; renderGame(); };
       ctr.append(cancel);
     } else if (active && ui.mode === "discard") {
       hint.textContent = "Click a card to throw it away and draw a new one. This ends your turn.";

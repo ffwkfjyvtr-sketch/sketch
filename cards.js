@@ -149,7 +149,7 @@ window.CARDS = [
   { id: "rejuv",     name: "Rejuvenate",     type: "spell", mpCost: 3, target: "self",        weight: 4, price: 6,
     effects: [{ kind: "status", status: "regen", turns: 4 }] },
   { id: "purify",    name: "Purify",         type: "spell", mpCost: 1, target: "self",        weight: 4, price: 4,
-    effects: [{ kind: "cleanse" }], desc: "Remove all your statuses." },
+    effects: [{ kind: "cleanse" }], desc: "Remove all statuses." },
 
   // ----- Items -----
   { id: "potion",    name: "Health Potion",  type: "item", target: "self",  weight: 10, price: 5,

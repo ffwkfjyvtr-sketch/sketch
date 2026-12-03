@@ -48,7 +48,9 @@ hr { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid #fff
 .center-text { text-align: center; }
 
 #page {
-  width: 1000px;
+  width: calc(100% - 32px);
+  max-width: 1440px;
+  min-width: 980px;
   margin: 0 auto;
   background: var(--panel);
   border: 2px solid var(--frame);
@@ -206,12 +208,14 @@ table.form td { padding: 4px 6px; }
 }
 .player.dead { filter: grayscale(1); opacity: .5; }
 .player.dead .ptitle::after { content: " (K.O.)"; }
-.player.targetable { cursor: crosshair; animation: targetPulse .6s infinite alternate; }
-@keyframes targetPulse { from { outline: 2px solid var(--danger); } to { outline: 2px solid var(--gold); } }
-.player.targetable::before {
-  content: "🎯 CLICK"; position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
+.player.targetable { cursor: crosshair; outline: 1px dashed var(--edge); outline-offset: 1px; }
+.player.targetable:hover { outline: 2px solid var(--gold); }
+.player.aimed { animation: targetPulse .6s infinite alternate; }
+@keyframes targetPulse { from { outline: 2px solid var(--danger); outline-offset: 1px; } to { outline: 2px solid var(--gold); outline-offset: 1px; } }
+.player.aimed::before {
+  content: "🎯 TARGET"; position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
   background: var(--danger); color: #fff; border: 1px solid #7a1f19;
-  font-size: 9px; font-weight: bold; padding: 0 5px; z-index: 2;
+  font-size: 9px; font-weight: bold; padding: 0 5px; z-index: 2; white-space: nowrap;
 }
 .bar { position: relative; height: 12px; border: 1px solid #2b2b2b; background: #3a3a3a; margin: 3px 6px; }
 .bar > div { height: 100%; transition: width .4s; }
@@ -234,9 +238,24 @@ table.form td { padding: 4px 6px; }
   background-color: #cfe4c5;
   background-image: repeating-linear-gradient(45deg, transparent 0 8px, rgba(0, 0, 0, .03) 8px 16px);
   box-shadow: inset 0 0 18px rgba(0, 0, 0, .12);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  display: flex; align-items: stretch; gap: 0; padding: 0;
   color: var(--text);
 }
+.stage-side {
+  flex: 1; min-width: 0; min-height: 200px; padding: 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+}
+#stage-left { background: rgba(76, 154, 63, .08); }
+#stage-right { background: rgba(196, 60, 50, .07); }
+.slots { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.stage-note { color: var(--muted); text-align: center; }
+.stage-vs {
+  flex: 0 0 auto; display: flex; align-items: center; padding: 0 6px;
+  font-family: var(--head); font-weight: bold; font-size: 16px; color: #fff;
+  background: var(--frame); text-shadow: 1px 1px 0 #000; letter-spacing: 1px;
+}
+.defense-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.block-total { background: #1d3a5c; color: #cfe4ff; }
 .stage-label { font-weight: bold; font-size: 13px; text-align: center; }
 .stage-label .arrow { color: var(--danger); }
 .stage-cards { display: flex; gap: 6px; align-items: center; }
@@ -367,3 +386,26 @@ table.form td { padding: 4px 6px; }
 }
 .projectile { position: fixed; left: 0; top: 0; margin: -18px 0 0 -18px; font-size: 34px; z-index: 45; pointer-events: none; filter: drop-shadow(2px 2px 0 #000); }
 .flying-card { position: fixed; left: 0; top: 0; z-index: 55; pointer-events: none; }
+
+/* ---------- joke loader (top-left of banner, purely decorative) ---------- */
+#fake-loader {
+  position: absolute; left: 12px; top: 10px;
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: bold; color: #d7efc9;
+  text-shadow: 1px 1px 0 #1e3a19;
+}
+#fake-loader .spinner {
+  width: 12px; height: 12px;
+  border: 2px solid rgba(255, 255, 255, .25); border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#fake-loader .dots { display: inline-block; width: 14px; text-align: left; }
+#fake-loader .dots::after { content: ""; animation: dots 1.2s steps(1) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+/* ---------- click-to-go battlefield side ---------- */
+#stage-left.armed { cursor: pointer; outline: 2px dashed rgba(47, 106, 38, .55); outline-offset: -4px; }
+#stage-left.armed:hover { background: rgba(76, 154, 63, .18); outline-color: var(--green-700); }
+.aim-note { flex-basis: 100%; text-align: center; color: var(--muted); }
