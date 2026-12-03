@@ -1,6 +1,10 @@
 # Relic Brawl
 
-A card battle game you play in the browser, online with friends or against bots. Open `index.html` in a browser to play. No install or build step is needed.
+A card battle game you play in the browser, online with friends or against bots.
+
+**▶ Play: https://ffwkfjyvtr-sketch.github.io/relic-brawl/**
+
+You can also open `index.html` from a downloaded copy. No install or build step is needed.
 
 ## Playing online
 1. Everyone needs a copy of this folder. Zip it and send it, or put it on a free host such as GitHub Pages or itch.io so everyone can just open a link.
