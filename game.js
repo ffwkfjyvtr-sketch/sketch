@@ -11,6 +11,7 @@
   const STATUSES = window.STATUSES;
   const EFFECTS = window.EFFECTS;
   const DISEASES = window.DISEASES || {};
+  const GUARDIANS = window.GUARDIANS || {};
 
   const ROOM_PREFIX = "sketch-v1-";
   const MAX_PLAYERS = 8;
@@ -132,6 +133,8 @@
       case "cleanse": return e.status ? `Cure ${STATUSES[e.status]?.label || e.status}` : "Cleanse all";
       case "disease": return `Infect: ${DISEASES[e.stage || "cold"]?.label || e.stage}`;
       case "exchange": return "Move points between your HP, MP and gold (1:1:1)";
+      case "summon": return e.guardian && e.guardian !== "random" ? `Summon ${GUARDIANS[e.guardian]?.name || e.guardian}` : "Summon a random guardian";
+      case "fine": return `Fine ${e.amount} gold`;
       case "sell": return "Sell them one of your cards: they must pay its price";
       case "buy": return "See a random card in their hand and choose to buy it";
       case "steal_gold": return `Steal ${e.amount} gold`;
@@ -161,7 +164,7 @@
   // =================================================================
   //  HOST: game state & engine
   // =================================================================
-  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false };
+  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set() };
   let uid = 0;
 
   // Weighted random pick from a list of cards.
@@ -230,8 +233,8 @@
       round: state.round, over: state.over, apocalypse: state.apocalypse, current: state.current ? state.current.id : null,
       players: state.players.map((p) => ({
         id: p.id, name: p.name, color: p.color, team: p.team, kind: p.kind,
-        hp: p.hp, mp: p.mp, gold: p.gold, status: { ...p.status }, disease: p.disease, alive: p.alive,
-        handCount: p.hand.length, hand: p.id === forId ? p.hand : null,
+        hp: p.hp, mp: p.mp, gold: p.gold, status: { ...p.status }, disease: p.disease, guardian: p.guardian, alive: p.alive,
+        handCount: p.id === forId ? p.hand.length : null, hand: p.id === forId ? p.hand : null, // others can't see your hand size
         miracleCount: p.miracles.length, miracles: p.id === forId ? p.miracles : null,
       })),
     };
@@ -264,11 +267,14 @@
     t.hp -= amount;
     fx("damage", { target: t.id, amount });
     log(`${nm(t)} takes <span class="dmg">${amount}</span> damage${reason ? " from " + esc(reason) : ""}.`);
+    // Every instance of damage: the owner's guardian may leave.
+    if (t.guardian && t.hp > 0 && Math.random() < (C.guardianLeaveChance ?? 0.1)) guardianLeaves(t, "leaves.");
     if (t.hp <= 0) kill(t, source);
     sync();
   }
   function kill(t, src) {
     t.hp = 0; t.alive = false; t.status = {}; t.disease = null;
+    if (t.guardian) { state.retiredGuardians.add(t.guardian); t.guardian = null; } // gone for the rest of the game
     fx("ko", { target: t.id });
     log(`💀 ${nm(t)} has fallen!`, "big");
     if (src && src !== t && src.alive && t.gold > 0) {
@@ -417,12 +423,24 @@
     const price = priceOf(c);
     removeCard(p, c);
     t.hand.push(c); // they have to take it
-    let due = price;
-    const fromGold = Math.min(t.gold, due); t.gold -= fromGold; due -= fromGold;
-    const fromMp = Math.min(t.mp, due); t.mp -= fromMp; due -= fromMp;
     p.gold = Math.min(statCap("gold"), p.gold + price);
     log(`🏷️ ${nm(p)} sells ${esc(cardName(c))} to ${nm(t)} for ${price} gold.`);
-    if (due > 0) dealDamage(t, due, p, "paying the bill"); // the rest comes out of HP
+    charge(t, price, p, "paying the bill");
+    sync();
+  }
+
+  // Make someone pay: money first, then MP, then HP (HP 0 if they can't cover it).
+  function charge(t, amount, src, why) {
+    let due = amount;
+    const g = Math.min(t.gold, due); t.gold -= g; due -= g;
+    const m = Math.min(t.mp, due); t.mp -= m; due -= m;
+    if (due > 0) dealDamage(t, due, src, why);
+  }
+  // Fine: an enemy pays, the user receives.
+  function fine(p, t, amount) {
+    log(`💸 ${nm(t)} is fined ${amount} gold.`);
+    p.gold = Math.min(statCap("gold"), p.gold + amount);
+    charge(t, amount, p, "the fine");
     sync();
   }
 
@@ -441,8 +459,98 @@
     sync();
   }
 
+  // ---- Guardians ----
+  // A guardian is "taken" while attached to someone, or for good once its owner was eliminated.
+  const guardianTaken = (id) => state.players.some((x) => x.guardian === id) || state.retiredGuardians.has(id);
+  function summon(p, id = "random") {
+    if (!p.alive) return;
+    const free = Object.keys(GUARDIANS).filter((g) => !guardianTaken(g));
+    const gid = id === "random" ? (free.length ? pick(free) : null) : id;
+    if (!gid || !GUARDIANS[gid]) return log(`${nm(p)} calls out, but no guardian answers.`);
+    if (guardianTaken(gid)) return log(`${esc(GUARDIANS[gid].name)} is bound elsewhere. The summon fails.`);
+    if (p.guardian) guardianLeaves(p, "departs."); // one guardian per player
+    p.guardian = gid;
+    fx("status", { target: p.id, icon: GUARDIANS[gid].icon });
+    log(`${GUARDIANS[gid].icon} ${nm(p)} summons ${esc(GUARDIANS[gid].name)}!`, "big");
+    sync();
+  }
+  function guardianLeaves(p, why) {
+    const g = GUARDIANS[p.guardian];
+    p.guardian = null;
+    if (g) log(`${g.icon} ${nm(p)}'s ${esc(g.name)} ${why}`);
+  }
+  // Pick a move with the 30/25/20/15/10 odds (or a move's own chance).
+  function guardianMove(g) {
+    const moves = g.moves || [];
+    const odds = C.guardianMoveOdds || [30, 25, 20, 15, 10];
+    const w = moves.map((m, i) => m.chance ?? odds[i] ?? 10);
+    let r = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < moves.length; i++) { r -= w[i]; if (r <= 0) return moves[i]; }
+    return moves[0];
+  }
+  // The guardian acts on its own: random move, random targets, never its owner's team (for attacks).
+  async function guardianAct(owner) {
+    const g = GUARDIANS[owner.guardian];
+    if (!g || !owner.alive) return;
+    const move = guardianMove(g);
+    if (!move) return;
+    log(`${g.icon} ${nm(owner)}'s ${esc(g.name)} uses <b>${esc(move.name)}</b>!`);
+    if (move.kind === "drop") { give(owner, move.amount || 1); log(`${nm(owner)} receives ${move.amount || 1} card.`); sync(); return sleep(C.fxDelay ?? 900); }
+    if (move.kind === "useCard" || move.kind === "miracle") return guardianUseRandom(owner, move.kind);
+
+    const enemies = enemiesOf(owner), team = state.players.filter((x) => x.alive && sameTeam(owner, x));
+    const kind = move.target || (move.attack ? "enemy" : "owner");
+    const targets = kind === "enemy" ? (enemies.length ? [pick(enemies)] : [])
+      : kind === "all_enemies" ? enemies
+      : kind === "all" ? state.players.filter((x) => x.alive)
+      : kind === "ally" ? [pick(team)]
+      : [owner];
+    const card = {
+      id: "guardian-move", name: move.name, type: "guardian", element: move.element ?? g.element ?? "none",
+      power: move.attack ?? null, art: g.icon, desc: move.desc || "", uid: ++uid,
+    };
+    fx("play", { player: owner.id, targets: targets.map((t) => t.id), cards: [strip(card)], power: card.power, element: card.element });
+    await sleep(C.fxDelay ?? 900);
+    for (const t of targets) {
+      if (!t.alive || !owner.alive) continue;
+      if (move.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= move.hit) { log(`${nm(t)} avoids it.`); continue; }
+      let dealt = 0;
+      // Attacks go through the normal defend step: armor, element rules, reflection (a reflected move hits the owner).
+      if (move.attack) dealt = await attack(owner, t, move.attack, card.element, { weapon: true, cards: [strip(card)] });
+      if (move.onHit && t.alive && (!move.attack || dealt > 0)) addStatus(t, move.onHit.status, move.onHit.turns);
+      if (move.drain && dealt > 0) heal(owner, dealt); // owner absorbs the damage dealt as HP
+      for (const e of move.effects || []) { const fn = EFFECTS[e.kind]; if (fn && t.alive) await fn(api, owner, t, e); }
+    }
+    sync();
+  }
+  // Use a random card / cast a random miracle for free (it can backfire on the owner).
+  async function guardianUseRandom(owner, kind) {
+    const pool = CARDS.filter((c) => !c.demon && !c.guard && !c.boost && (kind === "miracle" ? isMiracle(c) : c.type !== "armor"));
+    if (!pool.length) return;
+    const card = { ...weighted(pool), uid: ++uid };
+    let target = null;
+    if (needsChosenTarget(card)) {
+      const pool2 = cardTarget(card) === "any" ? state.players.filter((x) => x.alive) : enemiesOf(owner);
+      if (!pool2.length) return;
+      target = pick(pool2);
+    }
+    await useCard(owner, card, resolveTargets(owner, card, target), [], { free: true });
+  }
+  // After someone's turn, each of their enemies' guardians may act. Returns true if the game ended.
+  async function guardiansReact(actor) {
+    for (const q of state.players) {
+      if (state.over) return true;
+      if (!q.alive || !q.guardian || sameTeam(q, actor)) continue;
+      if (Math.random() < (C.guardianActChance ?? 0.25)) {
+        await guardianAct(q);
+        if (checkWin()) return true;
+      }
+    }
+    return false;
+  }
+
   const api = {
-    exchange, sell, buy, startApocalypse,
+    exchange, sell, buy, startApocalypse, summon, fine,
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
     players: () => state.players,
@@ -456,10 +564,12 @@
     return chosen ? [chosen] : [];
   }
 
-  async function useCard(p, card, targets, extras = []) {
+  async function useCard(p, card, targets, extras = [], opts = {}) {
     const all = [card, ...extras];
-    p.mp -= mpCost(all);
-    for (const x of all) { if (inHand(p, x.uid)) removeCard(p, x); learn(p, x); } // cast miracles are learned
+    if (!opts.free) { // free = used by a guardian: no MP, nothing learned or drawn
+      p.mp -= mpCost(all);
+      for (const x of all) { if (inHand(p, x.uid)) removeCard(p, x); learn(p, x); } // cast miracles are learned
+    }
     log(`${nm(p)} uses <b>${TYPE_ICON[card.type]} ${esc(cardName(card))}</b>${extras.length ? " + " + extras.map((x) => esc(cardName(x))).join(" + ") : ""}.`);
     if (needsChosenTarget(card) && hasStatusFlag(p, "misdirect") && targets.some((t) => !sameTeam(p, t))) {
       const pool = state.players.filter((x) => x.alive && x !== p);
@@ -498,7 +608,7 @@
       }
     }
     state.playing = null;
-    replaceUsed(p, 1 + extras.length);
+    if (!opts.free) replaceUsed(p, 1 + extras.length);
     sync();
   }
 
@@ -574,7 +684,7 @@
       if (!p.alive) return;
     }
     if (C.drawPerTurn > 0) give(p, C.drawPerTurn);
-    p.mp = Math.min(C.maxMP, p.mp + C.mpRegen);
+    if (C.mpRegen > 0) p.mp = Math.min(C.maxMP, p.mp + C.mpRegen);
     sync();
 
     if (hasStatusFlag(p, "skipTurn")) {
@@ -612,6 +722,7 @@
         sync();
         await playTurn(p);
         if (checkWin()) break;
+        if (await guardiansReact(p)) break;
       }
       state.turn = (state.turn + 1) % n;
       if (state.turn === 0) {
@@ -629,11 +740,11 @@
     state.gameId++;
     state.players = lobby.map((b) => ({
       id: b.id, name: b.name, color: b.color, team: b.team, kind: b.kind, conn: b.conn || null,
-      hp: C.startHP, mp: C.startMP, gold: C.startGold, hand: [], miracles: [], status: {}, disease: null, alive: true,
+      hp: C.startHP, mp: C.startMP, gold: C.startGold, hand: [], miracles: [], status: {}, disease: null, guardian: null, alive: true,
     }));
     state.players.forEach((p) => give(p, C.startHand));
     state.turn = Math.floor(Math.random() * state.players.length);
-    state.round = 1; state.over = false; state.current = null; state.running = true; state.apocalypse = false;
+    state.round = 1; state.over = false; state.current = null; state.running = true; state.apocalypse = false; state.retiredGuardians = new Set();
     broadcast({ t: "start" });
     onGameStart();
     log("A new brawl begins!", "big");
@@ -1276,6 +1387,7 @@
     if (c.type === "weapon") stat = `⚔ ${c.power}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP`;
+    if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
     const tags = [c.addon && "<b>Combo add-on</b>", c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
     const effects = [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
     d.innerHTML = `
@@ -1285,6 +1397,14 @@
       ${stat ? `<div class="cstat">${stat}</div>` : ""}
       <div class="cdesc">${effects}</div>`;
     return d;
+  }
+
+  // The guardian attached to a player (hover to see its moves).
+  function guardianRow(p) {
+    const g = p.guardian && (window.GUARDIANS || {})[p.guardian];
+    if (!g) return "";
+    const tip = (g.moves || []).map((m) => m.name + (m.attack ? ` (ATK ${m.attack}${m.hit != null ? `, ${Math.round(m.hit * 100)}%` : ""})` : "")).join(" · ");
+    return `<div class="prow guardian-row" title="${esc(tip)}">${g.icon} ${esc(g.name)}</div>`;
   }
 
   function renderPlayers(self) {
@@ -1304,8 +1424,11 @@
       d.classList.toggle("aimed", ui.mode === "target" && aimedIds(self).includes(p.id));
       d.onclick = tgt ? () => onPlayerClick(p) : null;
       const dz = p.disease && DISEASES[p.disease];
-      const statuses = Object.entries(p.status).map(([k, t]) => `<span title="${esc(STATUSES[k]?.label || k)}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ")
-        + (dz ? ` <span title="${esc(dz.label)}">${dz.icon}</span>` : "");
+      // Hover a status or disease icon for a short explanation.
+      const tip = (info, k, extra = "") => `${info?.label || k}${info?.desc ? ": " + info.desc : ""}${extra}`;
+      const statuses = Object.entries(p.status).map(([k, t]) =>
+          `<span class="st" title="${esc(tip(STATUSES[k], k, ` (${t} turn${t === 1 ? "" : "s"} left)`))}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ")
+        + (dz ? ` <span class="st" title="${esc(tip(dz, p.disease, " (disease: may get worse on its own)"))}">${dz.icon}</span>` : "");
       // Fog: you can't see what's happening to anyone else.
       if (self && p.id !== self.id && hasStatusFlag(self, "blind") && self.alive) {
         d.innerHTML = `
@@ -1321,7 +1444,8 @@
           ${p.team != null ? `<span class="team">T${p.team}</span>` : ""}</div>
         <div class="bar hp"><div style="width:${Math.min(100, (p.hp / C.startHP) * 100)}%"></div><span>HP ${p.hp}</span></div>
         <div class="bar mp"><div style="width:${Math.min(100, (p.mp / C.maxMP) * 100)}%"></div><span>MP ${p.mp}</span></div>
-        <div class="prow">💰 ${p.gold} &nbsp; 🎴 ${p.handCount} &nbsp; <span title="Learned miracles">✨ ${p.miracleCount ?? 0}</span> &nbsp; ${statuses}</div>`;
+        <div class="prow">💰 ${p.gold} &nbsp; <span title="Learned miracles">✨ ${p.miracleCount ?? 0}</span> &nbsp; ${statuses}</div>
+        ${guardianRow(p)}`;
     }
   }
 
@@ -1619,7 +1743,7 @@
     const b = openInfo("How 2 Play");
     b.append(el("div", "info-text", `
       <h3>The goal</h3>Be the last player (or team) standing! Your HP hits 0 = ur out.
-      <h3>Your turn</h3>You get +${C.mpRegen} MP. Then do <b>ONE</b> thing:
+      <h3>Your turn</h3>${C.mpRegen > 0 ? `You get +${C.mpRegen} MP. ` : "MP doesn't refill by itself: only cards give MP. "}Do <b>ONE</b> thing:
       <ul>
         <li><b>Use a card</b>: attack with a ⚔ weapon, cast a 🔮 miracle (costs MP) or use a 🧪 item.</li>
         <li><b>Combo</b>: after picking a weapon, click <b>Combo add-on</b> weapons to stack their power!</li>
@@ -1639,6 +1763,11 @@
       </ul>
       <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
       Damage = attack − total defense. Only ✦ armor blocks spells. 💠 armor sends the attack right back!
+      <h3>Guardians</h3>Some cards summon a guardian that attaches to u (shown on ur panel). One per player: a new one replaces the old.
+      After each enemy turn it has a ${Math.round((C.guardianActChance ?? 0.25) * 100)}% chance to act on its own with a random move. It never attacks ur team.
+      Every time u take damage it has a ${Math.round((C.guardianLeaveChance ?? 0.1) * 100)}% chance to leave. It has no HP and can't take hits for u.
+      Each guardian is unique: nobody else can summon one that's already attached, and if its owner is eliminated it's gone for the rest of the game.
+      Its attacks can be blocked and reflected like normal attacks (a reflected move hits its owner).
       <h3>Gold &amp; the merchant</h3>Sometimes a merchant shows up and sells cards. K.O. someone and u steal their gold!
       <h3>Status effects</h3>${Object.values(STATUSES).map((s) => `${s.icon} ${esc(s.label)}`).join(" · ")}
       <ul>

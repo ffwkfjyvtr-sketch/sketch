@@ -80,6 +80,15 @@
   const ELEMENT_BG = { fire: "ember", water: "abyss", wood: "grove", earth: "dune", light: "dawn", dark: "void" };
 
   // ---------- objects ----------
+  // A studded club; `gem` gives the head diamond facets instead of studs.
+  const club = (head, shine, gem = false) => `
+    <path d="M-2.2 22L-2.2-2L2.2-2L2.2 22Z" fill="#6b3f1d" ${ink}/>
+    <path d="M-2.4 14H2.4M-2.4 17H2.4M-2.4 20H2.4" stroke="#3b2210" stroke-width=".8"/>
+    <path d="M-7-2Q-10-16 0-24Q10-16 7-2Q0 1-7-2Z" fill="${head}" ${ink}/>
+    <path d="M-4-6Q-6-15 0-20" stroke="${shine}" stroke-width="1.4" opacity=".8" fill="none"/>
+    ${gem
+      ? `<path d="M0-24L-3-12L0-2M0-24L3-12L0-2M-8-8L-3-12L3-12L8-8" stroke="${shine}" stroke-width=".6" fill="none" opacity=".9"/>`
+      : [[-5, -8], [5, -9], [0, -14], [-3, -18], [4, -17]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.1" fill="${shine}" stroke="#140a05" stroke-width=".4"/>`).join("")}`;
   const O = {
     sword: (blade = "#e5e7eb", guard = "#c08a2e") => `
       <path d="M-2.6 0L-2.6-31L0-38L2.6-31L2.6 0Z" fill="${blade}" ${ink}/>
@@ -215,8 +224,6 @@
       + `<path d="M50 46L47 58L52 66L48 80" stroke="#f59e0b" stroke-width="1.6" fill="none" filter="url(#rb-glow)"/>` + T(56, 40, 20, 1.15, O.axe()),
     flame: (s) => BG.ember(s) + `<path d="M30 80L44 52H56L70 80Z" fill="#2a0707"/>` + glow(50, 50, 12, "#ff6a00", 0.9)
       + T(50, 46, 0, 1.15, O.sword("#ffb347", "#7f1d1d")) + T(50, 16, 0, 0.7, O.flame()),
-    frost: (s) => BG.ice(s) + T(54, 50, 0, 1, `<path d="M-14 14L-8-16L2-6L8-20L16 14Z" fill="#a5f3fc" opacity=".9" ${ink}/><path d="M-8-16L0 14M8-20L4 14" stroke="#fff" stroke-width=".7" opacity=".8"/>`)
-      + T(44, 44, 35, 1, O.spear("#e0f2fe")) + stars(s, 14, "#fff", 80),
     maul: (s) => BG.dune(s) + `<path d="M30 80L40 64L52 70L62 62L72 80Z" fill="#3a1a08"/><path d="M44 66L50 74L46 80M58 66L54 74" stroke="#f3c27a" stroke-width="1" fill="none"/>`
       + T(54, 44, -25, 1.1, O.maul()),
     bow: (s) => BG.grove(s) + T(42, 42, -10, 1.05, O.bow()) + glow(66, 40, 6, "#fbbf24", 0.5),
@@ -247,7 +254,6 @@
     // Spells
     firebolt: (s) => sky("#0b0414", "#3b0a0a", "#7c2d12") + stars(s, 20) + `<path d="M8 10Q40 30 62 50" stroke="#fb923c" stroke-width="6" opacity=".35" filter="url(#rb-soft)" fill="none"/>`
       + glow(64, 50, 14, "#ff7a1a", 0.9) + T(64, 50, 135, 1, O.flame()),
-    iceshard: (s) => BG.ice(s) + T(50, 46, 0, 1, `<path d="M0-26L7-4L0 22L-7-4Z" fill="#bae6fd" ${ink}/><path d="M-16-14L-6-2L-14 14L-20 0Z" fill="#7dd3fc" ${ink}/><path d="M16-16L22 0L14 14L8-2Z" fill="#e0f2fe" ${ink}/>`) + glow(50, 40, 10, "#fff", 0.5),
     thunder: (s) => BG.storm(s) + T(36, 36, 8, 1.1, O.bolt()) + T(70, 30, -12, 0.7, O.bolt("#e0e7ff")) + glow(40, 70, 14, "#fde047", 0.5),
     leech: (s) => BG.void(s) + T(70, 18, 0, 0.6, O.moon(16, "#fca5a5")) + T(46, 44, 0, 1.25, O.heart("#991b1b"))
       + `<path d="M40 50l1.6 6 1.6-6M50 50l1.6 6 1.6-6" fill="#f8fafc" ${ink}/><path d="M41.5 58q-1 4 0 5q1-1 0-5" fill="#dc2626"/>`,
@@ -270,6 +276,95 @@
       + [[52, 40], [56, 47], [53, 54], [58, 60], [54, 66], [60, 70], [50, 72], [64, 74], [46, 75]].map(([x, y]) => O.coin(x, y, 2.6)).join("") + glow(56, 60, 10, "#facc15", 0.35),
     gloves: (s) => BG.crypt(s) + `<path d="M0 0H100V80H0Z" fill="#000" opacity=".35"/>` + T(56, 52, -30, 1.2, O.hand("#2a2f36")) + O.coin(30, 30, 3.5) + O.coin(36, 34, 3) + glow(32, 32, 8, "#facc15", 0.5),
     hook: (s) => BG.void(s) + T(66, 26, 0, 1, O.moon(13)) + `<path d="M0 80Q30 40 60 32" stroke="#a8a29e" stroke-width="1" fill="none"/>` + T(62, 34, -30, 0.9, O.hook()),
+
+    // Clubs: a studded club, the head in copper / silver / diamond.
+    copperclub: (s) => BG.forge(s) + glow(52, 30, 12, "#f59e0b", 0.35)
+      + T(52, 44, 24, 1.15, club("#b8682f", "#e8a36a")),
+    silverclub: (s) => sky("#0a1020", "#2a3550", "#56627e") + stars(s, 16, "#e2e8f0", 45) + T(78, 16, 0, 0.6, O.moon(10, "#eef2f7"))
+      + glow(46, 32, 13, "#e2e8f0", 0.3) + T(46, 44, -20, 1.15, club("#b9c2cf", "#f3f6fa")),
+    diamondclub: (s) => BG.crypt(s) + `<path d="M0 0H100V80H0Z" fill="#000" opacity=".3"/>` + glow(50, 28, 18, "#67e8f9", 0.5)
+      + T(50, 44, 12, 1.15, club("#7dd3fc", "#e0fbff", true))
+      + `<g fill="#e0fbff">${[[30, 20], [70, 18], [74, 40], [26, 44], [62, 10]].map(([x, y]) => `<path d="M${x} ${y - 3}L${x + 0.8} ${y - 0.8}L${x + 3} ${y}L${x + 0.8} ${y + 0.8}L${x} ${y + 3}L${x - 0.8} ${y + 0.8}L${x - 3} ${y}L${x - 0.8} ${y - 0.8}Z"/>`).join("")}</g>`,
+
+    // Keen Edge: a blade flashing as it's sharpened, sparks flying.
+    keenedge: (s) => sky("#060b18", "#16213f", "#2e3b63") + stars(s, 10, "#cbd5e1", 50)
+      + T(48, 46, 35, 1.15, O.sword("#e5e7eb", "#8b5cf6"))
+      + `<path d="M30 70L66 18" stroke="#fff" stroke-width="1.6" opacity=".9" filter="url(#rb-glow)"/>`
+      + glow(60, 26, 8, "#fde68a", 0.7)
+      + `<g stroke="#fde68a" stroke-width=".9" stroke-linecap="round">${[[64, 22, 74, 14], [62, 26, 76, 24], [60, 22, 66, 10], [63, 28, 72, 34]].map(([x1, y1, x2, y2]) => `<path d="M${x1} ${y1}L${x2} ${y2}"/>`).join("")}</g>`,
+
+    // Stillwall: a shimmering wall of light; an arrow snaps against it.
+    stillwall: (s) => sky("#04121a", "#0b2a36", "#123f4d")
+      + glow(56, 40, 24, "#67e8f9", 0.35)
+      + `<g stroke="#a5f3fc" stroke-width=".7" fill="#67e8f9" fill-opacity=".18">
+          ${[0, 1, 2, 3, 4].map((r) => [0, 1, 2].map((c) => `<rect x="${44 + c * 9 + (r % 2) * 4.5}" y="${10 + r * 12}" width="9" height="12"/>`).join("")).join("")}
+        </g>
+        <path d="M52 8V72" stroke="#e0fbff" stroke-width="1.2" opacity=".7" filter="url(#rb-glow)"/>
+        <g transform="translate(36 42) rotate(-8)">
+          <path d="M-26 0H-2" stroke="#8b6b45" stroke-width="1.6"/>
+          <path d="M-2-3L4 0L-2 3Z" fill="#cbd5e1" ${ink}/>
+          <path d="M-26 0L-30-3M-26 0L-30 3M-23 0L-27-3M-23 0L-27 3" stroke="#e2e8f0" stroke-width=".8"/>
+        </g>
+        <g stroke="#e0fbff" stroke-width=".8" stroke-linecap="round" opacity=".9">
+          <path d="M42 36L38 30"/><path d="M42 46L37 50"/><path d="M43 41L36 41"/></g>`,
+
+    // Turnabout: a glowing orb bounces back off a magic pane.
+    turnabout: (s) => BG.void(s)
+      + `<path d="M74 10L84 14V70L74 66Z" fill="#c4b5fd" fill-opacity=".25" stroke="#e9d5ff" stroke-width=".8"/>`
+      + glow(78, 40, 10, "#e9d5ff", 0.5)
+      + `<path d="M14 24Q60 18 74 38" fill="none" stroke="#f0abfc" stroke-width="1.4" stroke-dasharray="2 2" opacity=".7"/>
+         <path d="M74 40Q58 66 22 60" fill="none" stroke="#f0abfc" stroke-width="2.2" opacity=".9" filter="url(#rb-glow)"/>
+         <path d="M26 55L18 60L27 64" fill="none" stroke="#f0abfc" stroke-width="2.2" stroke-linejoin="round"/>`
+      + glow(20, 60, 7, "#f0abfc", 0.8) + disc(20, 60, 3.2, "#fdf4ff"),
+
+    // Spirit Bell: a glowing golden bell ringing in a twilight sky, spirit wisps around it.
+    spiritbell: (s) => sky("#0b0820", "#2a2152", "#6a4f86") + stars(s, 22, "#e9d5ff", 55)
+      + glow(50, 38, 22, "#fde68a", 0.45)
+      + `<g fill="none" stroke="#fde68a" stroke-linecap="round" opacity=".55">
+          <path d="M30 26Q24 38 30 50" stroke-width="1.4"/><path d="M24 22Q16 38 24 54" stroke-width="1" opacity=".6"/>
+          <path d="M70 26Q76 38 70 50" stroke-width="1.4"/><path d="M76 22Q84 38 76 54" stroke-width="1" opacity=".6"/></g>`
+      + T(50, 40, -8, 1.2, `
+          <path d="M-2-17Q0-22 2-17" fill="none" stroke="#7a5310" stroke-width="1.6"/>
+          <path d="M-10 6Q-10-14 0-16Q10-14 10 6L13 10H-13Z" fill="#e3ad2c" ${ink}/>
+          <path d="M-6 4Q-7-10 0-12" stroke="#fff3c4" stroke-width="1.4" opacity=".75" fill="none"/>
+          <path d="M-12 8H12" stroke="#7a5310" stroke-width=".8" opacity=".6"/>
+          <circle cy="12" r="2.4" fill="#7a5310" ${ink}/>`)
+      + T(20, 64, 20, 0.5, O.swirl("#c4b5fd", 0.45)) + T(82, 62, -15, 0.45, O.swirl("#c4b5fd", 0.4)) + T(80, 14, 0, 0.35, O.swirl("#e9d5ff", 0.35)),
+
+    // Exchange: a brass balance scale; a heart (HP) on one pan, a drop (MP) and a coin on the other.
+    exchange: (s) => BG.market(s)
+      + `<path d="M40 70H60L56 64H44Z" fill="#5a3a12" ${ink}/><path d="M50 64V20" stroke="#b8862f" stroke-width="2.4"/>
+         <circle cx="50" cy="19" r="2.2" fill="#d6a640" ${ink}/>
+         <g transform="rotate(-6 50 24)">
+           <path d="M24 24H76" stroke="#d6a640" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M24 24L17 44M24 24L31 44" stroke="#c9b48a" stroke-width=".6"/>
+           <path d="M76 24L69 44M76 24L83 44" stroke="#c9b48a" stroke-width=".6"/>
+           <path d="M14 44Q24 52 34 44Z" fill="#b8862f" ${ink}/>
+           <path d="M66 44Q76 52 86 44Z" fill="#b8862f" ${ink}/>
+         </g>`
+      + T(23, 38, -6, 0.42, O.heart()) + T(72, 43, 0, 0.32, O.drop("#60a5fa")) + O.coin(81, 44, 3)
+      + glow(50, 20, 6, "#ffcf70", 0.5),
+
+    // Sell: a big price tag with a "$" on its string, over a spill of gold coins.
+    sell: (s) => BG.market(s)
+      + glow(46, 40, 18, "#facc15", 0.3)
+      + `<path d="M64 10Q72 22 62 30" stroke="#e7d7b0" stroke-width=".9" fill="none"/>`
+      + T(46, 40, -18, 1.25, `
+          <path d="M-16-10H8L17 0L8 10H-16Z" fill="#f3e2b6" ${ink}/>
+          <circle cx="10" cy="0" r="2" fill="#5c3415" ${ink}/>
+          <path d="M-14-8H6" stroke="#fff" stroke-width=".8" opacity=".6"/>
+          <text x="-4" y="5.5" text-anchor="middle" font-size="15" font-weight="bold" font-family="Georgia, serif" fill="#2f6a26">$</text>`)
+      + [[22, 66], [28, 70], [20, 73], [70, 68], [76, 72], [64, 74], [82, 66], [34, 75]].map(([x, y]) => O.coin(x, y, 3)).join(""),
+
+    // Buy: a hand reaching for a mysterious face-down card, coins ready to pay.
+    buy: (s) => BG.crypt(s) + `<path d="M0 0H100V80H0Z" fill="#000" opacity=".25"/>`
+      + glow(58, 34, 16, "#a78bfa", 0.55)
+      + T(58, 34, 12, 1, `
+          <rect x="-10" y="-14" width="20" height="28" rx="1.5" fill="#3b1f6e" ${ink}/>
+          <rect x="-7.5" y="-11.5" width="15" height="23" fill="none" stroke="#c4b5fd" stroke-width=".8" opacity=".8"/>
+          <text x="0" y="6" text-anchor="middle" font-size="16" font-weight="bold" font-family="Georgia, serif" fill="#fde68a">?</text>`)
+      + T(30, 58, 35, 1.05, O.hand("#c79a74"))
+      + O.coin(80, 62, 3.2) + O.coin(85, 66, 2.8) + O.coin(77, 68, 2.6) + glow(82, 65, 7, "#facc15", 0.4),
     scroll: (s) => BG.void(s) + T(42, 46, -10, 1.3, O.scroll()) + `<path d="M58 40Q80 20 96 30" stroke="#c4b5fd" stroke-width="10" opacity=".25" filter="url(#rb-soft)" fill="none"/>` + stars(s + 1, 18, "#fde68a", 40),
     antidote: (s) => BG.grove(s) + T(50, 44, 0, 1.3, O.flask("#22c55e")) + T(50, 44, 0, 1, O.snake("#15803d")),
   };

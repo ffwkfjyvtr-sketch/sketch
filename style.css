@@ -463,3 +463,5 @@ table.form td { padding: 4px 6px; }
 .card.pray-card.discard-card:hover:not(.disabled) { background: #46463f; border-color: #2a2a26; }
 .card.pray-card.discard-card.on { background: #33332e; border-color: #1c1c19; }
 .card.pray-card.discard-card.on .pray-label { color: #fff; }
+.guardian-row { font-weight: bold; color: var(--green-700); border-top: 1px dotted var(--line); margin-top: 2px; padding-top: 2px; cursor: help; }
+.prow .st { cursor: help; }

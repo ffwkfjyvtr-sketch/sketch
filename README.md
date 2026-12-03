@@ -20,7 +20,7 @@ If a friend can't connect, it's usually a strict network such as some school, wo
 ## How to play
 - Everyone starts with HP, MP and gold, plus a hand of cards. When your HP hits 0, you're out. The last player or team standing wins.
 - Every card you use (including combo add-ons and the armor you block with) is replaced with a new one.
-- Each turn you gain 1 MP, and then do **one** of these:
+- MP doesn't refill by itself; only cards give MP. Each turn, do **one** of these:
   - **Use a card**: attack with a weapon, cast a miracle (costs MP), or use an item.
   - **Combo**: after picking a weapon, click any **Combo add-on** weapons to stack their power onto it.
   - **🙏 Pray** (the first card in your hand): draw 1 card. Only allowed when you have no way to attack.
@@ -30,9 +30,10 @@ If a friend can't connect, it's usually a strict network such as some school, wo
 - Elements: only armor that can block the attack's element counts. None: any armor. Fire: Water or Light. Water: Fire or Light. Wood: Earth or Light. Earth: Wood or Light. Light: Light only. Dark: any armor, but if even 1 damage gets through (from a weapon) the target's HP drops to 0, and Dark armor can't stop that.
 - Combining "+" weapons: the same element is kept; Light + Fire/Water/Wood/Earth becomes that element; any other mix (including Dark + anything) has no element. Stacked armor of mixed elements counts as no element, but Light fits with any.
 - Sometimes a merchant shows up and sells cards for gold. When you knock a player out, you take their gold.
-- Status effects: ☠️ Poison, 💚 Regen, ❄️ Frozen (skip your turn), 🕯️ Cursed (no miracles), 🌫️ Fog (you can't see other players, and cards you use on an enemy hit a random player), ⚡ Flash (only one card when defending), 💤 Dream (cards you're given may look like other cards), ☁️ Dark Cloud (chance-based attacks on you always hit).
+- Status effects: ☠️ Poison, 💚 Regen, 🕯️ Cursed (no miracles), 🌫️ Fog (you can't see other players, and cards you use on an enemy hit a random player), ⚡ Flash (only one card when defending), 💤 Dream (cards you're given may look like other cards), ☁️ Dark Cloud (chance-based attacks on you always hit).
 - Diseases: one disease with four stages, 🤧 Cold (1 damage per turn) → 🤒 Fever (2) → 😈 Hell (5) → 😇 Heaven (heals 5), and worsening Heaven drops HP to 0. Each turn it has a 5% chance to worsen, and catching another disease while sick worsens it. Cards give one with `{ kind: "disease", stage: "cold" }` and cure it with `{ kind: "cleanse", status: "disease" }`.
 - Any effect can have `chance: 0..1` to make it a %ATK effect.
+- Guardians: summoned by a card (`{ kind: "summon", guardian: "id" }` or `"random"`), one per player and unique. After each enemy turn a guardian has a 25% chance to act with a random move (30/25/20/15/10% for its 1st–5th move); each time its owner takes damage it has a 10% chance to leave; it's gone for good if its owner is eliminated. Guardians are defined in `GUARDIANS` in `cards.js` (see the comments there for every move option).
 
 ## Adding a card
 Open `cards.js`, copy a line in the `CARDS` list, give it a new `id`, change the numbers, and reload the page. Examples:

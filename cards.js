@@ -11,7 +11,7 @@ window.GAME_CONFIG = {
   startMP: 8,
   maxMP: 30,
   maxGold: 99,           // most money (gold) a player can hold
-  mpRegen: 1,            // MP gained at the start of each of your turns
+  mpRegen: 0,            // MP gained at the start of each of your turns (0 = MP only comes from cards)
   startGold: 10,
   startHand: 7,          // cards dealt at the start
   drawPerUsedCard: 1,    // base rule: every card you use (incl. combo add-ons and armor) is replaced
@@ -21,6 +21,9 @@ window.GAME_CONFIG = {
   diseaseWorsenChance: 0.05, // chance per turn that a disease gets worse on its own
   apocalypseRound: 0,    // round the Apocalypse starts (0 = never; cards can also start it with api.startApocalypse())
   demonChance: 0.25,     // during the Apocalypse, chance each new card is a demon (cards marked demon: true)
+  guardianActChance: 0.25,  // after each enemy turn, chance a guardian acts on its own
+  guardianLeaveChance: 0.1, // each time its owner takes damage, chance the guardian leaves
+  guardianMoveOdds: [30, 25, 20, 15, 10], // how often a guardian picks its 1st..5th move
   merchantChance: 0.18,  // chance a merchant visits at the start of a turn
   merchantOffers: 3,
   aiDelay: 700,          // ms the AI "thinks"
@@ -65,14 +68,13 @@ window.ELEMENTS = {
 //   skipTurn: true      -> they can't act
 //   blocksSpells: true  -> they can't cast spells
 window.STATUSES = {
-  poison: { icon: "☠️", label: "Poison", onTurnStart: (p, api) => api.dealDamage(p, 2, null, "poison") },
-  regen:  { icon: "💚", label: "Regen",  onTurnStart: (p, api) => api.heal(p, 3) },
-  freeze: { icon: "❄️", label: "Frozen", skipTurn: true },
-  curse:  { icon: "🕯️", label: "Cursed", blocksSpells: true },
-  fog:    { icon: "🌫️", label: "Fog",    misdirect: true, blind: true }, // can't see other players; cards used on an enemy hit a random player
-  flash:  { icon: "⚡", label: "Flash",  oneDefense: true },  // only one card (armor or miracle) when defending
-  dream:  { icon: "💤", label: "Dream",  dream: true },       // each card you're given has a 50% chance to look like another card
-  darkcloud: { icon: "☁️", label: "Dark Cloud", sureHit: true }, // chance-based (%ATK) effects aimed at you always hit
+  poison: { icon: "☠️", label: "Poison", desc: "Takes 2 damage at the start of each turn.", onTurnStart: (p, api) => api.dealDamage(p, 2, null, "poison") },
+  regen:  { icon: "💚", label: "Regen",  desc: "Heals 3 HP at the start of each turn.", onTurnStart: (p, api) => api.heal(p, 3) },
+  curse:  { icon: "🕯️", label: "Cursed", desc: "Can't cast miracles.", blocksSpells: true },
+  fog:    { icon: "🌫️", label: "Fog", desc: "Can't see other players. Cards they use on an enemy hit a random player.", misdirect: true, blind: true }, // can't see other players; cards used on an enemy hit a random player
+  flash:  { icon: "⚡", label: "Flash", desc: "Can use only one card when defending.", oneDefense: true },  // only one card (armor or miracle) when defending
+  dream:  { icon: "💤", label: "Dream", desc: "Cards they're given may look like other cards.", dream: true },       // each card you're given has a 50% chance to look like another card
+  darkcloud: { icon: "☁️", label: "Dark Cloud", desc: "Chance-based attacks on them always hit.", sureHit: true }, // chance-based (%ATK) effects aimed at you always hit
 };
 
 // ---------- Diseases ----------
@@ -82,10 +84,10 @@ window.STATUSES = {
 // Give one with the "disease" effect: { kind: "disease", stage: "cold" }.
 // Cure it with { kind: "cleanse", status: "disease" } (or a full cleanse).
 window.DISEASES = {
-  cold:   { icon: "🤧", label: "Cold",   next: "fever",  onTurnStart: (p, api) => api.dealDamage(p, 1, null, "Cold") },
-  fever:  { icon: "🤒", label: "Fever",  next: "hell",   onTurnStart: (p, api) => api.dealDamage(p, 2, null, "Fever") },
-  hell:   { icon: "😈", label: "Hell",   next: "heaven", onTurnStart: (p, api) => api.dealDamage(p, 5, null, "Hell") },
-  heaven: { icon: "😇", label: "Heaven", next: null,     onTurnStart: (p, api) => api.heal(p, 5) },
+  cold:   { icon: "🤧", label: "Cold", desc: "1 damage per turn. Worsens into Fever.", next: "fever",  onTurnStart: (p, api) => api.dealDamage(p, 1, null, "Cold") },
+  fever:  { icon: "🤒", label: "Fever", desc: "2 damage per turn. Worsens into Hell.", next: "hell",   onTurnStart: (p, api) => api.dealDamage(p, 2, null, "Fever") },
+  hell:   { icon: "😈", label: "Hell", desc: "5 damage per turn. Worsens into Heaven.", next: "heaven", onTurnStart: (p, api) => api.dealDamage(p, 5, null, "Hell") },
+  heaven: { icon: "😇", label: "Heaven", desc: "Heals 5 HP per turn, but if it worsens, HP drops to 0.", next: null,     onTurnStart: (p, api) => api.heal(p, 5) },
 };
 
 // ---------- Effects used by spells and items ----------
@@ -104,6 +106,8 @@ window.EFFECTS = {
   exchange:   (api, u, t, e) => api.exchange(u),   // move points between HP, MP and gold (1:1:1)
   sell:       (api, u, t, e) => api.sell(u, t),    // make an enemy buy one of your cards
   buy:        (api, u, t, e) => api.buy(u, t),     // reveal a random card of theirs and maybe buy it
+  summon:     (api, u, t, e) => api.summon(t, e.guardian || "random"), // { kind: "summon", guardian: "id" | "random" }
+  fine:       (api, u, t, e) => api.fine(u, t, e.amount),              // they pay (gold, then MP, then HP), you receive
   steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); t.gold -= g; u.gold += g; api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
   steal_card: (api, u, t, e) => {
     for (let i = 0; i < (e.amount || 1) && t.hand.length; i++) {
@@ -135,20 +139,53 @@ window.EFFECTS = {
 //            { defense: N, vs: "none" }    blocks N against no-element attacks
 //            { reflect: true, vs: "miracle" } bounces an attacking miracle back
 // item:   target, effects[]
-// Any effect can have chance: 0..1 (a %ATK effect), e.g. { kind: "status", status: "freeze", turns: 1, chance: 0.4 }.
+// Any effect can have chance: 0..1 (a %ATK effect), e.g. { kind: "status", status: "poison", turns: 2, chance: 0.4 }.
 // Dark Cloud on the target makes it always hit.
+// ---------- Guardians ----------
+// A guardian is summoned by a card ({ kind: "summon", guardian: "id" or "random" })
+// and attaches to whoever summoned it: one per player, a new one replaces the old.
+// It's unique: while attached to someone (or after its owner is eliminated)
+// nobody else can summon it. It has no HP and can't absorb hits.
+// After each enemy turn it has a guardianActChance to act, picking a move with
+// guardianMoveOdds (or a move's own chance). Each time its owner takes damage it
+// has a guardianLeaveChance to leave.
+//
+// A move:  name, and any of
+//   target: "enemy" (random enemy, default for attacks) | "all_enemies" | "owner" (default otherwise)
+//           | "ally" (random teammate, incl. the owner) | "all" (everyone)
+//   attack: N          an attack (goes through armor / element rules / reflection like a weapon)
+//   element: "fire"... the attack's element (default: the guardian's element)
+//   hit: 0..1          chance to hit each target (Dark Cloud makes it certain)
+//   onHit: { status, turns }  status given on damage (or always, if the move has no attack)
+//   drain: true        the owner heals by the damage dealt
+//   effects: [...]     any card effects, used by the owner on each target (heal, mp, gold, fine, cleanse...)
+//   kind: "drop"       the owner gets a random card (amount: N)
+//   kind: "useCard"    uses a random weapon/item/miracle for free (it can backfire on the owner)
+//   kind: "miracle"    casts a random miracle for free
+// Example guardian below; add your own with your own names and numbers.
+window.GUARDIANS = {
+  cinderfox: { name: "Cinder Fox", icon: "🦊", element: "fire", moves: [
+    { name: "Flicker",    attack: 2 },
+    { name: "Hot Breath", attack: 3, hit: 0.75 },
+    { name: "Ember Rain", attack: 2, target: "all_enemies", hit: 0.5 },
+    { name: "Warm Glow",  target: "owner", effects: [{ kind: "heal", amount: 5 }] },
+    { name: "Wildfire",   attack: 6, target: "all_enemies", hit: 0.25 },
+  ] },
+};
+
 window.CARDS = [
   // ----- Weapons -----
-  { id: "dagger",    name: "Rusty Dagger",   type: "weapon", power: 3, element: "none",  weight: 14, price: 3, addon: true, art: "🗡️" },
-  { id: "whetstone", name: "Whetstone",      type: "weapon", power: 2, element: "none",  weight: 8,  price: 3, addon: true, art: "🔪" },
-  { id: "emberoil",  name: "Ember Oil",      type: "weapon", power: 1, element: "fire",  weight: 5,  price: 4, addon: true, art: "🔥" },
-  { id: "frostoil",  name: "Frost Oil",      type: "weapon", power: 1, element: "water", weight: 5,  price: 4, addon: true, art: "💧" },
+  { id: "dagger",    name: "Rusty Dagger",   type: "weapon", power: 3, element: "none",  weight: 12, price: 3, addon: true, art: "🗡️" },
+  { id: "whetstone", name: "Whetstone",      type: "weapon", power: 2, element: "none",  weight: 7,  price: 3, addon: true, art: "🔪" },
+  { id: "emberoil",  name: "Ember Oil",      type: "weapon", power: 1, element: "fire",  weight: 4,  price: 4, addon: true, art: "🔥" },
+  { id: "frostoil",  name: "Frost Oil",      type: "weapon", power: 1, element: "water", weight: 4,  price: 4, addon: true, art: "💧" },
+  { id: "copperclub", name: "Copper Club",   type: "weapon", power: 1, element: "none",  weight: 6, price: 1 },
+  { id: "silverclub", name: "Silver Club",   type: "weapon", power: 1, element: "none",  weight: 3, price: 10 },
+  { id: "diamondclub", name: "Diamond Club", type: "weapon", power: 1, element: "none",  weight: 1, price: 24 },
   { id: "sword",     name: "Iron Sword",     type: "weapon", power: 5, element: "none",  weight: 12, price: 5 },
-  { id: "axe",       name: "War Axe",        type: "weapon", power: 8, element: "none",  weight: 6,  price: 9 },
+  { id: "axe",       name: "War Axe",        type: "weapon", power: 8, element: "none",  weight: 7,  price: 9 },
   { id: "flame",     name: "Flame Brand",    type: "weapon", power: 6, element: "fire",  weight: 7,  price: 7 },
-  { id: "frost",     name: "Frost Spear",    type: "weapon", power: 5, element: "water", weight: 7,  price: 7,
-    onHit: { status: "freeze", turns: 1, chance: 0.3 }, desc: "30% chance to freeze on hit." },
-  { id: "maul",      name: "Stone Maul",     type: "weapon", power: 7, element: "earth", weight: 6,  price: 8 },
+  { id: "maul",      name: "Stone Maul",     type: "weapon", power: 7, element: "earth", weight: 7,  price: 8 },
   { id: "bow",       name: "Yew Longbow",    type: "weapon", power: 5, element: "wood",  weight: 7,  price: 6 },
   { id: "fang",      name: "Venom Fang",     type: "weapon", power: 3, element: "dark",  weight: 3,  price: 6,
     onHit: { status: "poison", turns: 3, chance: 1 }, desc: "Poisons on hit (3 turns)." },
@@ -156,74 +193,74 @@ window.CARDS = [
     pierce: true, desc: "Passes through armor." },
   { id: "chakram",   name: "Twin Chakram",   type: "weapon", power: 3, element: "none",  weight: 4,  price: 8,
     target: "all_enemies", desc: "Hits every enemy." },
-  { id: "sunlance",  name: "Sunlance",       type: "weapon", power: 10, element: "light", weight: 3, price: 14 },
+  { id: "sunlance",  name: "Sunlance",       type: "weapon", power: 9, element: "light", weight: 2, price: 14 },
 
   // ----- Armor -----
   { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 14, price: 3 },
-  { id: "vest",      name: "Leather Vest",   type: "armor", defense: 2, element: "none",  weight: 12, price: 2 },
-  { id: "plate",     name: "Iron Plate",     type: "armor", defense: 6, element: "none",  weight: 6,  price: 8 },
-  { id: "tower",     name: "Tower Shield",   type: "armor", defense: 9, element: "none",  weight: 2,  price: 12 },
-  { id: "cloak_f",   name: "Salamander Cloak", type: "armor", defense: 3, element: "fire",  weight: 5, price: 5 },
-  { id: "cloak_w",   name: "Tide Buckler",   type: "armor", defense: 3, element: "water", weight: 5, price: 5 },
-  { id: "cloak_e",   name: "Rootguard",      type: "armor", defense: 3, element: "earth", weight: 5, price: 5 },
-  { id: "cloak_a",   name: "Barkskin Mantle", type: "armor", defense: 3, element: "wood",  weight: 5, price: 5 },
-  { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 5, price: 8,
+  { id: "vest",      name: "Leather Vest",   type: "armor", defense: 2, element: "none",  weight: 10, price: 2 },
+  { id: "plate",     name: "Iron Plate",     type: "armor", defense: 6, element: "none",  weight: 8,  price: 8 },
+  { id: "tower",     name: "Tower Shield",   type: "armor", defense: 9, element: "none",  weight: 3,  price: 12 },
+  { id: "cloak_f",   name: "Salamander Cloak", type: "armor", defense: 3, element: "fire",  weight: 6, price: 6, magic: true },
+  { id: "cloak_w",   name: "Tide Buckler",   type: "armor", defense: 3, element: "water", weight: 6, price: 6, magic: true },
+  { id: "cloak_e",   name: "Rootguard",      type: "armor", defense: 3, element: "earth", weight: 6, price: 6, magic: true },
+  { id: "cloak_a",   name: "Barkskin Mantle", type: "armor", defense: 3, element: "wood",  weight: 6, price: 6, magic: true },
+  { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 6, price: 8,
     magic: true, desc: "Also blocks spells." },
   { id: "mirror",    name: "Mirror Charm",   type: "armor", defense: 0, element: "light", weight: 3, price: 10, magic: true, reflect: true, art: "💠" },
   { id: "veil",      name: "Shadow Veil",    type: "armor", defense: 4, element: "dark",  weight: 4, price: 7, magic: true },
 
   // ----- Spells -----
-  { id: "firebolt",  name: "Firebolt",       type: "spell", mpCost: 2, target: "enemy",       weight: 8, price: 6,
-    effects: [{ kind: "damage", amount: 7, element: "fire" }] },
-  { id: "iceshard",  name: "Ice Shard",      type: "spell", mpCost: 3, target: "enemy",       weight: 6, price: 6,
-    effects: [{ kind: "damage", amount: 4, element: "water" }, { kind: "status", status: "freeze", turns: 1 }] },
-  { id: "thunder",   name: "Thunderclap",    type: "spell", mpCost: 4, target: "all_enemies", weight: 4, price: 9,
-    effects: [{ kind: "damage", amount: 5, element: "none" }] },
-  { id: "leech",     name: "Life Leech",     type: "spell", mpCost: 3, target: "enemy",       weight: 5, price: 7,
+  { id: "firebolt",  name: "Firebolt",       type: "spell", mpCost: 3, target: "enemy",       weight: 7, price: 6,
+    effects: [{ kind: "damage", amount: 6, element: "fire" }] },
+  { id: "thunder",   name: "Thunderclap",    type: "spell", mpCost: 5, target: "all_enemies", weight: 4, price: 9,
+    effects: [{ kind: "damage", amount: 4, element: "none" }] },
+  { id: "leech",     name: "Life Leech",     type: "spell", mpCost: 4, target: "enemy",       weight: 4, price: 7,
     effects: [{ kind: "drain", amount: 5, element: "dark" }] },
   { id: "plague",    name: "Plague",         type: "spell", mpCost: 3, target: "enemy",       weight: 4, price: 6,
-    effects: [{ kind: "status", status: "poison", turns: 4 }] },
-  { id: "hex",       name: "Hex",            type: "spell", mpCost: 2, target: "enemy",       weight: 4, price: 5,
+    effects: [{ kind: "status", status: "poison", turns: 3 }] },
+  { id: "hex",       name: "Hex",            type: "spell", mpCost: 3, target: "enemy",       weight: 4, price: 5,
     effects: [{ kind: "status", status: "curse", turns: 3 }] },
-  { id: "nova",      name: "Holy Nova",      type: "spell", mpCost: 6, target: "all_enemies", weight: 2, price: 14,
-    effects: [{ kind: "damage", amount: 10, element: "light" }] },
-  { id: "mist",      name: "Mist",           type: "spell", mpCost: 2, target: "enemy",       weight: 4, price: 5,
+  { id: "nova",      name: "Holy Nova",      type: "spell", mpCost: 8, target: "all_enemies", weight: 2, price: 14,
+    effects: [{ kind: "damage", amount: 8, element: "light" }] },
+  { id: "mist",      name: "Mist",           type: "spell", mpCost: 3, target: "enemy",       weight: 3, price: 5,
     effects: [{ kind: "status", status: "fog", turns: 2 }] },
-  { id: "mend",      name: "Mend",          type: "spell", mpCost: 2, target: "self",        weight: 8, price: 5,
+  { id: "mend",      name: "Mend",          type: "spell", mpCost: 3, target: "self",        weight: 7, price: 5,
     effects: [{ kind: "heal", amount: 10 }] },
-  { id: "rejuv",     name: "Rejuvenate",     type: "spell", mpCost: 3, target: "self",        weight: 4, price: 6,
+  { id: "rejuv",     name: "Rejuvenate",     type: "spell", mpCost: 4, target: "self",        weight: 4, price: 6,
     effects: [{ kind: "status", status: "regen", turns: 4 }] },
-  { id: "purify",    name: "Purify",         type: "spell", mpCost: 1, target: "self",        weight: 4, price: 4,
+  { id: "purify",    name: "Purify",         type: "spell", mpCost: 2, target: "self",        weight: 4, price: 4,
     effects: [{ kind: "cleanse" }], desc: "Remove all statuses." },
 
   { id: "keenedge",  name: "Keen Edge",      type: "spell", mpCost: 3, boost: 4, weight: 5, price: 5,
     desc: "Add to a weapon attack: +4 power." },
-  { id: "stillwall", name: "Stillwall",      type: "spell", mpCost: 3, guard: { defense: 8, vs: "none" }, weight: 5, price: 5,
+  { id: "stillwall", name: "Stillwall",      type: "spell", mpCost: 4, guard: { defense: 8, vs: "none" }, weight: 4, price: 5,
     desc: "When attacked: blocks 8 against no-element attacks." },
-  { id: "turnabout", name: "Turnabout",      type: "spell", mpCost: 5, guard: { reflect: true, vs: "miracle" }, weight: 3, price: 8,
+  { id: "turnabout", name: "Turnabout",      type: "spell", mpCost: 6, guard: { reflect: true, vs: "miracle" }, weight: 3, price: 8,
     desc: "When attacked by a miracle: bounce it back." },
 
   // ----- Items -----
-  { id: "exchange",  name: "Exchange",       type: "item", target: "self", selfOnly: true, weight: 5, price: 5, art: "⚖️",
+  { id: "spiritbell", name: "Spirit Bell",   type: "item", target: "self", selfOnly: true, weight: 3, price: 8, art: "🔔",
+    effects: [{ kind: "summon", guardian: "random" }] },
+  { id: "exchange",  name: "Exchange",       type: "item", target: "self", selfOnly: true, weight: 3, price: 5, art: "⚖️",
     effects: [{ kind: "exchange" }] },
-  { id: "sell",      name: "Sell",           type: "item", target: "enemy", weight: 5, price: 5, art: "🏷️",
+  { id: "sell",      name: "Sell",           type: "item", target: "enemy", weight: 3, price: 5, art: "🏷️",
     effects: [{ kind: "sell" }] },
-  { id: "buy",       name: "Buy",            type: "item", target: "enemy", weight: 5, price: 5, art: "🛍️",
+  { id: "buy",       name: "Buy",            type: "item", target: "enemy", weight: 3, price: 5, art: "🛍️",
     effects: [{ kind: "buy" }] },
   { id: "potion",    name: "Health Potion",  type: "item", target: "self",  weight: 10, price: 5,
     effects: [{ kind: "heal", amount: 8 }] },
   { id: "elixir",    name: "Elixir",         type: "item", target: "self",  weight: 3,  price: 12,
     effects: [{ kind: "heal", amount: 20 }, { kind: "mp", amount: 5 }] },
-  { id: "crystal",   name: "Mana Crystal",   type: "item", target: "self",  weight: 7,  price: 5,
+  { id: "crystal",   name: "Mana Crystal",   type: "item", target: "self",  weight: 6,  price: 5,
     effects: [{ kind: "mp", amount: 6 }] },
-  { id: "pouch",     name: "Coin Pouch",     type: "item", target: "self",  weight: 7,  price: 0,
+  { id: "pouch",     name: "Coin Pouch",     type: "item", target: "self",  weight: 5,  price: 3,
     effects: [{ kind: "gold", amount: 10 }] },
   { id: "gloves",    name: "Thief's Gloves", type: "item", target: "enemy", weight: 4,  price: 4,
     effects: [{ kind: "steal_gold", amount: 8 }] },
   { id: "hook",      name: "Grapple Hook",   type: "item", target: "enemy", weight: 3,  price: 6,
     effects: [{ kind: "steal_card", amount: 1 }], desc: "Grab it at random!" },
-  { id: "scroll",    name: "Scroll of Insight", type: "item", target: "self", weight: 5, price: 5,
+  { id: "scroll",    name: "Scroll of Insight", type: "item", target: "self", weight: 4, price: 5,
     effects: [{ kind: "draw", amount: 3 }] },
-  { id: "antidote",  name: "Antidote",       type: "item", target: "self",  weight: 5,  price: 3,
+  { id: "antidote",  name: "Antidote",       type: "item", target: "self",  weight: 4,  price: 3,
     effects: [{ kind: "cleanse", status: "poison" }], desc: "Cure poison." },
 ];
