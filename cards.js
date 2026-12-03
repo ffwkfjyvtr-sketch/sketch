@@ -32,16 +32,26 @@ window.GAME_CONFIG = {
   ],
 };
 
-// ---------- Elements ----------
-// Armor whose element matches the attack's element blocks DOUBLE.
+// ---------- Elements (attributes) ----------
+// Weapons and armor both have one. Damage = attack - total defense, and only
+// armor that can block the attack's element counts.
+//   None attack:  any armor            Fire attack:  Water or Light armor
+//   Water attack: Fire or Light armor  Wood attack:  Earth or Light armor
+//   Earth attack: Wood or Light armor  Light attack: Light armor only
+//   Dark attack:  any armor, but if even 1 damage gets through the target's HP
+//                 goes to 0. Dark armor can't stop that: the target dies anyway.
+// Combining "+" weapons: same element is kept; Light + Fire/Water/Wood/Earth
+// becomes that element; any other mix (incl. Dark + anything) has no element.
+// Stacking armor: mixed elements count as no element; Light fits with any.
+// (The rules themselves live in game.js: blocksElement, comboElement, armorStackElement.)
 window.ELEMENTS = {
-  none:  { icon: "",   label: "Neutral" },
-  fire:  { icon: "🔥", label: "Fire" },
-  water: { icon: "💧", label: "Water" },
-  earth: { icon: "⛰️", label: "Earth" },
-  wind:  { icon: "🌪️", label: "Wind" },
-  light: { icon: "✨", label: "Light" },
-  dark:  { icon: "🌑", label: "Dark" },
+  none:  { icon: "",   label: "None",  color: "#1a1a1a" },
+  fire:  { icon: "🔥", label: "Fire",  color: "#d62828" },
+  water: { icon: "💧", label: "Water", color: "#1f6fd1" },
+  wood:  { icon: "🌳", label: "Wood",  color: "#e07b12" },
+  earth: { icon: "⛰️", label: "Earth", color: "#7b7f86" },
+  light: { icon: "✨", label: "Light", color: "#e9c81c" },
+  dark:  { icon: "🌑", label: "Dark",  color: "#6f2fa8" },
 };
 
 // ---------- Status effects ----------
@@ -88,7 +98,7 @@ window.EFFECTS = {
 // weapon: power, element, target ("enemy" | "all_enemies"),
 //         pierce (ignores armor), onHit {status, turns, chance},
 //         addon (can be stacked onto another weapon attack: powers add up,
-//                and a non-neutral add-on element overrides the attack's element)
+//                elements combine as described under Elements above)
 // armor:  defense, element, magic (can also block spells),
 //         reflect (bounces the whole attack back at the attacker)
 // spell:  mpCost, target ("enemy" | "self" | "all_enemies" | "any"), effects[]
@@ -97,22 +107,20 @@ window.CARDS = [
   // ----- Weapons -----
   { id: "dagger",    name: "Rusty Dagger",   type: "weapon", power: 3, element: "none",  weight: 14, price: 3, addon: true, art: "🗡️" },
   { id: "whetstone", name: "Whetstone",      type: "weapon", power: 2, element: "none",  weight: 8,  price: 3, addon: true, art: "🔪" },
-  { id: "emberoil",  name: "Ember Oil",      type: "weapon", power: 1, element: "fire",  weight: 5,  price: 4, addon: true, art: "🔥",
-    desc: "Makes the attack Fire." },
-  { id: "frostoil",  name: "Frost Oil",      type: "weapon", power: 1, element: "water", weight: 5,  price: 4, addon: true, art: "💧",
-    desc: "Makes the attack Water." },
+  { id: "emberoil",  name: "Ember Oil",      type: "weapon", power: 1, element: "fire",  weight: 5,  price: 4, addon: true, art: "🔥" },
+  { id: "frostoil",  name: "Frost Oil",      type: "weapon", power: 1, element: "water", weight: 5,  price: 4, addon: true, art: "💧" },
   { id: "sword",     name: "Iron Sword",     type: "weapon", power: 5, element: "none",  weight: 12, price: 5 },
   { id: "axe",       name: "War Axe",        type: "weapon", power: 8, element: "none",  weight: 6,  price: 9 },
   { id: "flame",     name: "Flame Brand",    type: "weapon", power: 6, element: "fire",  weight: 7,  price: 7 },
   { id: "frost",     name: "Frost Spear",    type: "weapon", power: 5, element: "water", weight: 7,  price: 7,
     onHit: { status: "freeze", turns: 1, chance: 0.3 }, desc: "30% chance to freeze on hit." },
   { id: "maul",      name: "Stone Maul",     type: "weapon", power: 7, element: "earth", weight: 6,  price: 8 },
-  { id: "bow",       name: "Storm Bow",      type: "weapon", power: 5, element: "wind",  weight: 7,  price: 6 },
-  { id: "fang",      name: "Venom Fang",     type: "weapon", power: 3, element: "dark",  weight: 6,  price: 6,
+  { id: "bow",       name: "Yew Longbow",    type: "weapon", power: 5, element: "wood",  weight: 7,  price: 6 },
+  { id: "fang",      name: "Venom Fang",     type: "weapon", power: 3, element: "dark",  weight: 3,  price: 6,
     onHit: { status: "poison", turns: 3, chance: 1 }, desc: "Poisons on hit (3 turns)." },
-  { id: "ghost",     name: "Ghost Blade",    type: "weapon", power: 4, element: "dark",  weight: 4,  price: 9,
+  { id: "ghost",     name: "Ghost Blade",    type: "weapon", power: 4, element: "none",  weight: 4,  price: 9,
     pierce: true, desc: "Passes through armor." },
-  { id: "chakram",   name: "Twin Chakram",   type: "weapon", power: 3, element: "wind",  weight: 4,  price: 8,
+  { id: "chakram",   name: "Twin Chakram",   type: "weapon", power: 3, element: "none",  weight: 4,  price: 8,
     target: "all_enemies", desc: "Hits every enemy." },
   { id: "sunlance",  name: "Sunlance",       type: "weapon", power: 10, element: "light", weight: 3, price: 14 },
 
@@ -124,7 +132,7 @@ window.CARDS = [
   { id: "cloak_f",   name: "Salamander Cloak", type: "armor", defense: 3, element: "fire",  weight: 5, price: 5 },
   { id: "cloak_w",   name: "Tide Buckler",   type: "armor", defense: 3, element: "water", weight: 5, price: 5 },
   { id: "cloak_e",   name: "Rootguard",      type: "armor", defense: 3, element: "earth", weight: 5, price: 5 },
-  { id: "cloak_a",   name: "Gale Mantle",    type: "armor", defense: 3, element: "wind",  weight: 5, price: 5 },
+  { id: "cloak_a",   name: "Barkskin Mantle", type: "armor", defense: 3, element: "wood",  weight: 5, price: 5 },
   { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 5, price: 8,
     magic: true, desc: "Also blocks spells." },
   { id: "mirror",    name: "Mirror Charm",   type: "armor", defense: 0, element: "light", weight: 3, price: 10, magic: true, reflect: true, art: "💠" },
@@ -136,7 +144,7 @@ window.CARDS = [
   { id: "iceshard",  name: "Ice Shard",      type: "spell", mpCost: 3, target: "enemy",       weight: 6, price: 6,
     effects: [{ kind: "damage", amount: 4, element: "water" }, { kind: "status", status: "freeze", turns: 1 }] },
   { id: "thunder",   name: "Thunderclap",    type: "spell", mpCost: 4, target: "all_enemies", weight: 4, price: 9,
-    effects: [{ kind: "damage", amount: 5, element: "wind" }] },
+    effects: [{ kind: "damage", amount: 5, element: "none" }] },
   { id: "leech",     name: "Life Leech",     type: "spell", mpCost: 3, target: "enemy",       weight: 5, price: 7,
     effects: [{ kind: "drain", amount: 5, element: "dark" }] },
   { id: "plague",    name: "Plague",         type: "spell", mpCost: 3, target: "enemy",       weight: 4, price: 6,

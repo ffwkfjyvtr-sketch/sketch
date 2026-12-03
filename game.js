@@ -34,19 +34,55 @@
   // "self" buffs go to you by default but may be handed to a teammate instead.
   const allowsChosenTarget = (c) => needsChosenTarget(c) || cardTarget(c) === "self";
   const comboPower = (main, extras) => [main, ...extras].reduce((s, c) => s + (c.power || 0), 0);
-  // A combo's element: the main weapon's, overridden by the last add-on that has one ("Makes the attack Fire").
+  // ---- Element rules (see the Elements notes in cards.js) ----
+  const BASIC = ["fire", "water", "wood", "earth"];
+  const COUNTER = { fire: "water", water: "fire", wood: "earth", earth: "wood" }; // attack -> armor that blocks it
+  // Can armor of element `armor` block an attack of element `atk`?
+  function blocksElement(armor = "none", atk = "none") {
+    if (armor === "light") return true;                 // Light armor blocks everything
+    if (atk === "none" || atk === "dark") return true;  // any armor blocks None and Dark
+    if (atk === "light") return false;                  // Light: Light armor only
+    return COUNTER[atk] === armor;                      // Fire<-Water, Water<-Fire, Wood<-Earth, Earth<-Wood
+  }
+  // Element of combined "+" weapons: same is kept, Light + one basic element
+  // becomes that element, anything else (incl. Dark + anything) has none.
   function comboElement(main, extras) {
-    let element = main.element || "none";
-    for (const x of extras) if (x.element && x.element !== "none") element = x.element;
-    return element;
+    const els = [...new Set([main, ...extras].map((c) => c.element || "none"))];
+    if (els.length === 1) return els[0];
+    const rest = els.filter((e) => e !== "light");
+    if (els.includes("light") && rest.length === 1 && BASIC.includes(rest[0])) return rest[0];
+    return "none";
+  }
+  // Element of stacked armor: Light fits with anything, mixed elements = none.
+  function armorStackElement(cards) {
+    const els = [...new Set(cards.map((c) => c.element || "none").filter((e) => e !== "light"))];
+    if (!els.length) return cards.length ? "light" : "none";
+    return els.length === 1 ? els[0] : "none";
+  }
+  const canStack = (cards, atk) => !cards.length || blocksElement(armorStackElement(cards), atk);
+  // Keep armor in the order picked, skipping any piece that would break the stack.
+  function validArmor(cards, atk) {
+    const out = [];
+    for (const c of cards) if (canStack([...out, c], atk)) out.push(c);
+    return out;
   }
   function canUse(p, c) {
     if (c.type === "armor") return false;
     if (c.type === "spell") return p.mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells");
     return true;
   }
-  function armorValue(a, element) {
-    return a.element && a.element !== "none" && a.element === element ? a.defense * 2 : a.defense;
+  function armorValue(a) { return a.defense || 0; }
+  // Coloured element badge, e.g. [🔥 Fire].
+  function elChip(e = "none") {
+    const info = ELEMENTS[e] || ELEMENTS.none;
+    return `<span class="el-chip el-${esc(e)}" style="background:${info.color || "#1a1a1a"}">${info.icon ? info.icon + " " : ""}${esc(info.label)}</span>`;
+  }
+  // What can block an attack of this element.
+  function blockHint(e, weapon) {
+    if (e === "dark") return weapon ? "🌑 Any armor blocks, but if even 1 damage gets through it's a K.O.!" : "Any armor blocks it.";
+    if (e === "light") return "Only Light armor blocks it.";
+    if (COUNTER[e]) return `Only ${ELEMENTS[COUNTER[e]].label} or Light armor blocks it.`;
+    return "Any armor blocks it.";
   }
   function isValidTarget(user, card, t) {
     if (!user || !card || !t || !t.alive) return false;
@@ -201,15 +237,16 @@
     const atkCards = (opts.cards || state.playing || []).map(strip);
     // Every attack stops on the defender's screen, even when they have
     // nothing to block with: they block or click "Accept" to take the hit.
-    const usable = opts.pierce ? [] : def.hand.filter((c) => c.type === "armor" && (!opts.magic || c.magic));
+    const usable = opts.pierce ? [] : def.hand.filter((c) =>
+      c.type === "armor" && (!opts.magic || c.magic) && blocksElement(c.element, element));
     const ans = await ask(def, {
-      kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce,
+      kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce, weapon: !!opts.weapon,
       reflected: !!opts.reflected, cards: atkCards, usable: usable.map((c) => c.uid),
     });
     const picked = Array.isArray(ans?.armor) ? ans.armor : [];
-    chosen = [...new Set(picked)].map((u) => usable.find((c) => c.uid === u)).filter(Boolean); // in click order
+    chosen = validArmor([...new Set(picked)].map((u) => usable.find((c) => c.uid === u)).filter(Boolean), element); // in click order
     let block = 0;
-    for (const a of chosen) { block += armorValue(a, element); removeCard(def, a); }
+    for (const a of chosen) { block += armorValue(a); removeCard(def, a); }
     const reflects = !opts.reflected && chosen.some((a) => a.reflect) && att.alive;
 
     // 1. Reveal the defender's cards on the battlefield, one after another.
@@ -232,7 +269,12 @@
       await attack(def, att, power, element, { ...opts, cards: atkCards, reflected: true });
       return 0;
     }
-    const dmg = Math.max(0, power - block);
+    let dmg = Math.max(0, power - block);
+    // Dark weapon: any damage at all (or blocking with Dark armor) drops HP to 0.
+    if (opts.weapon && element === "dark" && (dmg > 0 || chosen.some((a) => a.element === "dark")) && def.alive) {
+      log(`🌑 Dark strike! ${nm(def)} is struck down.`, "big");
+      dmg = Math.max(dmg, def.hp);
+    }
     if (dmg === 0) { fx("nodmg", { target: def.id }); log(`${nm(def)} takes no damage!`); }
     dealDamage(def, dmg, att);
     sync();
@@ -278,7 +320,7 @@
       const element = comboElement(card, extras);
       const pierce = all.some((c) => c.pierce);
       for (const t of targets) {
-        const dealt = await attack(p, t, power, element, { pierce });
+        const dealt = await attack(p, t, power, element, { pierce, weapon: true });
         const h = card.onHit;
         if (h && dealt > 0 && t.alive && Math.random() < (h.chance ?? 1)) addStatus(t, h.status, h.turns);
       }
@@ -491,10 +533,11 @@
   }
 
   function aiDefend(p, power, element, usable) {
-    if (power <= 2 && p.hp > 15) return [];
+    if (element === "dark") usable = usable.filter((c) => c.element !== "dark"); // Dark armor can't save you from Dark
+    else if (power <= 2 && p.hp > 15) return [];
     const mirror = usable.find((c) => c.reflect);
     if (mirror && power >= 5) return [mirror];
-    const scored = usable.filter((c) => !c.reflect).map((c) => ({ c, v: armorValue(c, element) })).sort((a, b) => a.v - b.v);
+    const scored = usable.filter((c) => !c.reflect).map((c) => ({ c, v: armorValue(c) })).sort((a, b) => a.v - b.v);
     const single = scored.find((s) => s.v >= power);
     if (single) return [single.c];
     const chosen = []; let total = 0;
@@ -720,11 +763,11 @@
   function onHandClick(card) {
     const self = me();
     if (ui.mode === "defend" && ui.defend) {
-      if (!ui.defend.req.usable.includes(card.uid)) {
-        return flash(card.type !== "armor" ? "Only armor can block." : "Only ✦ magic armor can block a magic attack.");
-      }
+      if (!ui.defend.req.usable.includes(card.uid)) return flash();
       const ch = ui.defend.chosen;
-      ch.has(card.uid) ? ch.delete(card.uid) : ch.add(card.uid);
+      if (ch.has(card.uid)) ch.delete(card.uid);
+      else if (canStack([...pickedArmor(), card], ui.defend.req.element)) ch.add(card.uid);
+      else return flash(); // mixed elements can't be stacked against this attack
       return renderGame();
     }
     if (!ui.req || ui.req.kind !== "turn" || !self) return;
@@ -767,12 +810,18 @@
   }
 
   // What the chosen armor would do against the incoming attack.
+  function pickedArmor() {
+    const hand = me()?.hand || [];
+    return [...ui.defend.chosen].map((u) => hand.find((c) => c.uid === u)).filter(Boolean);
+  }
   function defendSummary() {
-    const { req, chosen } = ui.defend;
-    const cards = (me()?.hand || []).filter((c) => chosen.has(c.uid));
+    const { req } = ui.defend;
+    const cards = validArmor(pickedArmor(), req.element);
     if (cards.some((c) => c.reflect) && !req.reflected) return { cards, html: "💠 REFLECT!" };
-    const b = cards.reduce((s, c) => s + armorValue(c, req.element), 0);
+    const b = cards.reduce((s, c) => s + armorValue(c), 0);
     const take = Math.max(0, req.power - b);
+    const darkKill = req.weapon && req.element === "dark" && (take > 0 || cards.some((c) => c.element === "dark"));
+    if (darkKill) return { cards, html: cards.length ? `🛡 ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
     return { cards, html: take === 0 ? `🛡 ${b}: FULLY BLOCKED!` : cards.length ? `🛡 ${b}: you take ${take}` : `you take ${take}` };
   }
 
@@ -943,7 +992,7 @@
   }
   function cardEl(c, usable) {
     const d = el("div", `card type-${esc(c.type)}${usable ? "" : " disabled"}`);
-    const elLabel = c.element && c.element !== "none" ? ELEMENTS[c.element]?.label || c.element : "";
+    const elHtml = c.type === "weapon" || c.type === "armor" || (c.element && c.element !== "none") ? elChip(c.element || "none") : "";
     let stat = "";
     if (c.type === "weapon") stat = `⚔ ${c.power}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
@@ -951,7 +1000,7 @@
     const tags = [c.addon && "<b>Combo add-on</b>", c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
     const effects = [(c.effects || []).map(describeEffect).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
     d.innerHTML = `
-      <div class="chead"><span>${esc(c.type)}</span><span>${esc(elLabel)}</span></div>
+      <div class="chead"><span>${esc(c.type)}</span>${elHtml}</div>
       <div class="cname">${esc(c.name)}</div>
       <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
       ${stat ? `<div class="cstat">${stat}</div>` : ""}
@@ -1049,16 +1098,15 @@
       // You're being attacked: their cards on the right, your armor on the left.
       const { req, seq } = ui.defend;
       const att = viewPlayer(req.attacker);
-      const elInfo = ELEMENTS[req.element];
       rKey = `inc:${seq}`;
       rBuild = () => {
         R.append(el("div", "stage-label", `${att ? nm(att) : "Someone"} ${req.reflected ? "bounces it back at you!" : "attacks you!"}`));
         const seen = lastPlay && lastPlay.shown && lastPlay.player === req.attacker && !req.reflected;
         if (req.cards?.length) R.append(cardRow(req.cards, !seen));
-        R.append(el("div", "stage-total", `⚔ ${req.power}${elInfo?.icon ? " " + elInfo.icon : ""}`));
+        R.append(el("div", "stage-total", `⚔ ${req.power} ${elChip(req.element)}`));
         R.append(el("div", "small stage-note",
-          (req.pierce ? "🗡 Piercing: no armor can block it." : req.magic ? "✨ Magic: only ✦ armor blocks it." : "⚔️ Physical attack.") +
-          (req.element && req.element !== "none" ? ` ${elInfo.label} armor blocks double!` : "")));
+          req.pierce ? "🗡 Piercing: no armor can block it." :
+          (req.magic ? "✨ Magic: only ✦ armor. " : "") + blockHint(req.element, req.weapon)));
       };
       const sum = defendSummary();
       lKey = `def:${seq}:${sum.cards.map((c) => c.uid).join(",")}`;
@@ -1079,7 +1127,7 @@
         L.append(cardRow([ui.selected, ...ui.combo], false));
         if (ui.selected.type === "weapon") {
           const element = comboElement(ui.selected, ui.combo);
-          L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${ELEMENTS[element]?.icon || ""}`));
+          L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${elChip(element)}`));
         }
         if (friends.length) L.append(el("div", "stage-label", `➜ 🎯 ${friends.map((p) => p.id === net.myId ? "you" : nm(p)).join(", ")}`));
       };
@@ -1112,7 +1160,7 @@
         const step = (C.revealStep ?? 380) / 1000, cards = lastPlay.cards || [];
         A.append(cardRow(cards, fresh, step, fresh));
         if (lastPlay.power != null && cards.length > 1) {
-          const total = el("div", "stage-total" + (fresh ? " reveal-late" : ""), `TOTAL ⚔ ${lastPlay.power} ${ELEMENTS[lastPlay.element]?.icon || ""}`);
+          const total = el("div", "stage-total" + (fresh ? " reveal-late" : ""), `TOTAL ⚔ ${lastPlay.power} ${elChip(lastPlay.element || "none")}`);
           if (fresh) total.style.animationDelay = `${cards.length * step + 0.15}s`;
           A.append(total);
         }
@@ -1158,7 +1206,8 @@
     const now = performance.now();
     let newCount = 0;
     for (const c of self?.hand || []) {
-      const usable = defending ? ui.defend.req.usable.includes(c.uid)
+      const usable = defending ? ui.defend.req.usable.includes(c.uid) &&
+          (ui.defend.chosen.has(c.uid) || canStack([...pickedArmor(), c], ui.defend.req.element))
         : active && (ui.mode === "discard" || canUse(self, c) || (ui.mode === "target" && c.addon && c.type === "weapon"));
       const ce = cardEl(c, usable);
       if (!seenHand.has(c.uid)) seenHand.set(c.uid, now + newCount++ * 110); // newly drawn
@@ -1239,10 +1288,21 @@
       </ul>
       <h3>Drawing</h3>Every card u use is replaced with a new one: weapons, combo add-ons, spells, items and the armor u block with.
       <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
-      Armor with the <b>same element</b> as the attack blocks <b>double</b>. Only ✦ armor blocks spells. 💠 armor sends the attack right back!
+      Damage = attack − total defense. Only ✦ armor blocks spells. 💠 armor sends the attack right back!
       <h3>Gold &amp; the merchant</h3>Sometimes a merchant shows up and sells cards. K.O. someone and u steal their gold!
       <h3>Status effects</h3>${Object.values(STATUSES).map((s) => `${s.icon} ${esc(s.label)}`).join(" · ")}
-      <h3>Elements</h3>${Object.values(ELEMENTS).filter((e) => e.icon).map((e) => `${e.icon} ${esc(e.label)}`).join(" · ")}`));
+      <h3>Elements</h3>Weapons and armor each have an element. Only armor that can block the attack's element counts:
+      <ul>
+        <li>${elChip("none")} attack: any armor</li>
+        <li>${elChip("fire")} attack: ${elChip("water")} or ${elChip("light")} armor</li>
+        <li>${elChip("water")} attack: ${elChip("fire")} or ${elChip("light")} armor</li>
+        <li>${elChip("wood")} attack: ${elChip("earth")} or ${elChip("light")} armor</li>
+        <li>${elChip("earth")} attack: ${elChip("wood")} or ${elChip("light")} armor</li>
+        <li>${elChip("light")} attack: ${elChip("light")} armor only</li>
+        <li>${elChip("dark")} attack: any armor, but if even 1 damage gets through, ur HP drops to 0! ${elChip("dark")} armor can't stop that.</li>
+      </ul>
+      <b>Combos:</b> same elements stay. ${elChip("light")} + ${elChip("fire")}/${elChip("water")}/${elChip("wood")}/${elChip("earth")} becomes that element. Any other mix (incl. ${elChip("dark")} + anything) has no element.<br>
+      <b>Stacking armor:</b> mixed elements count as no element; ${elChip("light")} fits with any.`));
     const ok = el("button", "btn", "OK"); ok.onclick = closeInfo;
     b.append(ok);
   }

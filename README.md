@@ -25,7 +25,9 @@ If a friend can't connect, it's usually a strict network such as some school, wo
   - **Combo**: after picking a weapon, click any **Combo add-on** weapons to stack their power onto it.
   - **🙏 Pray**: draw 1 card.
   - **Discard & draw**: swap a card you don't want.
-- When you're attacked, pick any armor cards to block. Armor with the **same element** as the attack blocks double. Only armor marked ✦ can block spells. 🪞 armor sends the attack back at the attacker.
+- When you're attacked, pick armor cards to block. Damage = attack − total defense. Only armor marked ✦ can block spells. 💠 armor sends the attack back at the attacker.
+- Elements: only armor that can block the attack's element counts. None: any armor. Fire: Water or Light. Water: Fire or Light. Wood: Earth or Light. Earth: Wood or Light. Light: Light only. Dark: any armor, but if even 1 damage gets through (from a weapon) the target's HP drops to 0, and Dark armor can't stop that.
+- Combining "+" weapons: the same element is kept; Light + Fire/Water/Wood/Earth becomes that element; any other mix (including Dark + anything) has no element. Stacked armor of mixed elements counts as no element, but Light fits with any.
 - Sometimes a merchant shows up and sells cards for gold. When you knock a player out, you take their gold.
 - Status effects: ☠️ Poison, 💚 Regen, ❄️ Frozen (skip your turn), 🕯️ Cursed (no spells), 🌫️ Fog (your attacks hit a random player).
 
@@ -44,7 +46,7 @@ Open `cards.js`, copy a line in the `CARDS` list, give it a new `id`, change the
 
 // A spell with several effects
 { id: "storm", name: "Storm Call", type: "spell", mpCost: 5, target: "all_enemies", weight: 3, price: 10,
-  effects: [{ kind: "damage", amount: 6, element: "wind" }, { kind: "status", status: "fog", turns: 1 }] },
+  effects: [{ kind: "damage", amount: 6, element: "wood" }, { kind: "status", status: "fog", turns: 1 }] },
 
 // An item
 { id: "bread", name: "Bread", type: "item", target: "self", weight: 10, price: 2,

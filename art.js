@@ -77,7 +77,7 @@
     ice: (s) => sky("#0a1a2f", "#5aa0c8", "#e0f7ff") + `<path d="M0 80V62L10 54L18 63L30 50L42 62L56 52L70 64L84 50L100 60V80Z" fill="#d9f3ff" opacity=".9"/>` + stars(s, 10, "#fff", 50),
     forge: (s) => sky("#0d0503", "#3a1408", "#7a2e0d") + glow(50, 70, 30, "#ff7a1a", 0.6) + `<rect y="66" width="100" height="14" fill="#140804"/>`,
   };
-  const ELEMENT_BG = { fire: "ember", water: "abyss", earth: "dune", wind: "storm", light: "dawn", dark: "void" };
+  const ELEMENT_BG = { fire: "ember", water: "abyss", wood: "grove", earth: "dune", light: "dawn", dark: "void" };
 
   // ---------- objects ----------
   const O = {
@@ -219,7 +219,7 @@
       + T(44, 44, 35, 1, O.spear("#e0f2fe")) + stars(s, 14, "#fff", 80),
     maul: (s) => BG.dune(s) + `<path d="M30 80L40 64L52 70L62 62L72 80Z" fill="#3a1a08"/><path d="M44 66L50 74L46 80M58 66L54 74" stroke="#f3c27a" stroke-width="1" fill="none"/>`
       + T(54, 44, -25, 1.1, O.maul()),
-    bow: (s) => BG.storm(s) + T(70, 10, 10, 0.6, O.bolt()) + T(42, 42, -10, 1.05, O.bow()) + glow(66, 40, 6, "#fde047", 0.7),
+    bow: (s) => BG.grove(s) + T(42, 42, -10, 1.05, O.bow()) + glow(66, 40, 6, "#fbbf24", 0.5),
     fang: (s) => sky("#020804", "#0f2a14", "#2d4a1c") + T(70, 24, 0, 0.9, O.eye("#84cc16")) + T(42, 44, -15, 1.05, O.fang())
       + `<path d="M0 80V70Q25 64 50 72T100 68V80Z" fill="#081a08"/>`,
     ghost: (s) => BG.crypt(s) + glow(50, 40, 18, "#a7f3d0", 0.35) + `<g opacity=".55">${T(50, 46, 15, 1.2, O.sword("#d1fae5", "#6ee7b7"))}</g>`
@@ -238,7 +238,7 @@
     cloak_w: (s) => BG.abyss(s) + T(50, 42, 0, 1.2, O.kite("#0e7490", "#a5f3fc", `<path d="M-10 0Q-5-4 0 0T10 0M-10 6Q-5 2 0 6T10 6" stroke="#e0f7ff" stroke-width="1.4" fill="none"/>`)),
     cloak_e: (s) => BG.grove(s) + `<path d="M30 80Q36 62 44 64M70 80Q64 62 56 64M50 80V66" stroke="#3f2a14" stroke-width="3" fill="none"/>`
       + T(50, 42, 0, 1.15, O.kite("#5b3a1a", "#a3e635", `<path d="M0-10V12M0 0L-7-6M0 4L7-3" stroke="#a3e635" stroke-width="1.6" fill="none"/>`)),
-    cloak_a: (s) => BG.storm(s) + T(28, 30, 0, 0.8, O.swirl("#e5e7eb", 0.5)) + T(74, 22, 0, 0.6, O.swirl("#e5e7eb", 0.4))
+    cloak_a: (s) => BG.grove(s) + T(28, 30, 0, 0.8, O.swirl("#fcd34d", 0.4)) + T(74, 22, 0, 0.6, O.swirl("#fcd34d", 0.3))
       + T(50, 46, 0, 1.15, `<path d="M-14-18Q0-24 14-18Q22 4 30 18Q10 10 0 22Q-10 10-30 18Q-22 4-14-18Z" fill="#6366f1" ${ink}/><path d="M-6-18Q0-8 6-18" stroke="#c7d2fe" stroke-width="1.4" fill="none"/>`),
     rune: (s) => BG.void(s) + T(50, 40, 0, 1.25, O.rune("#c4b5fd")) + glow(50, 40, 12, "#8b5cf6", 0.5),
     mirror: (s) => BG.dawn(s) + T(50, 40, 0, 1.3, O.mirror(`<rect x="-15" y="-20" width="30" height="40" fill="#0b0423"/>${stars(s, 14, "#fff", 80).replace(/cx="([\d.]+)"/g, (m, x) => `cx="${(x * 0.3 - 15).toFixed(1)}"`).replace(/cy="([\d.]+)"/g, (m, y) => `cy="${(y * 0.5 - 20).toFixed(1)}"`)}<circle cx="3" cy="-6" r="5" fill="#f8f1d8"/>`)),
@@ -277,7 +277,7 @@
   // ---------- automatic paintings for cards without a scene ----------
   function autoScene(card, s) {
     const bgKey = ELEMENT_BG[card.element] || ({ weapon: "forge", armor: "crypt", spell: "void", item: "market" })[card.type] || "void";
-    const tint = ({ fire: "#f97316", water: "#38bdf8", earth: "#a16207", wind: "#a5b4fc", light: "#fde047", dark: "#a855f7" })[card.element] || "#e5e7eb";
+    const tint = ({ fire: "#ef4444", water: "#38bdf8", wood: "#f59e0b", earth: "#9ca3af", light: "#fde047", dark: "#a855f7" })[card.element] || "#e5e7eb";
     const R = rng(s), tilt = Math.round(R() * 40 - 20);
     const obj = {
       weapon: () => T(50, 44, tilt, 1.1, [O.sword(), O.axe(), O.spear(tint), O.maul()][s % 4]),
