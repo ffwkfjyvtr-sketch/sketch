@@ -2,7 +2,7 @@
 
 A card battle game you play in the browser, online with friends or against bots.
 
-**▶ Play: https://ffwkfjyvtr-sketch.github.io/relic-brawl/**
+**▶ Play: https://ffwkfjyvtr-sketch.github.io/sketch/**
 
 You can also open `index.html` from a downloaded copy. No install or build step is needed.
 
