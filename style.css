@@ -484,3 +484,26 @@ body.apocalypse { background-color: #8e2a22; background-image: repeating-linear-
 body.apocalypse #banner { background: linear-gradient(#b8382c, #6e1a14); }
 body.apocalypse #room-badge { color: #ffd2c4; }
 .lobby-settings { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+
+/* ---------- compact cards in your hand: picture + one stat line ---------- */
+.card.compact { min-height: 0; }
+.card.compact .cart { height: 96px; margin: 3px 3px 0; }
+.card.compact .cstat { font-size: 12px; padding: 4px 3px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hand .card.pray-card { min-height: 0; }
+
+/* ---------- the Apocalypse begins: red flash + jump-scare devil ---------- */
+body { transition: background-color 1.5s ease; }
+#apoc-fx { position: fixed; inset: 0; z-index: 95; pointer-events: none; display: flex; align-items: center; justify-content: center; }
+#apoc-fx .apoc-flash { position: absolute; inset: 0; background: radial-gradient(circle, rgba(255, 40, 20, .75), rgba(90, 0, 0, .95)); animation: apocFlash 2.5s ease-out forwards; }
+#apoc-fx .apoc-devil { position: relative; width: min(70vw, 520px); height: auto; filter: drop-shadow(0 0 30px #ff2a00); animation: apocDevil 2.2s ease-out forwards; }
+@keyframes apocFlash { 0% { opacity: 0; } 6% { opacity: 1; } 18% { opacity: .55; } 26% { opacity: .9; } 100% { opacity: 0; } }
+@keyframes apocDevil {
+  0% { transform: scale(.15) rotate(-12deg); opacity: 0; }
+  8% { transform: scale(1.25) rotate(4deg); opacity: 1; }
+  14% { transform: scale(1.05) translate(-8px, 4px) rotate(-3deg); }
+  20% { transform: scale(1.1) translate(8px, -4px) rotate(3deg); }
+  26% { transform: scale(1.05) translate(-6px, 2px) rotate(-2deg); }
+  32% { transform: scale(1.08) translate(5px, -2px) rotate(2deg); }
+  60% { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1.7); opacity: 0; }
+}

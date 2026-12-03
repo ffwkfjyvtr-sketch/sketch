@@ -509,6 +509,16 @@
       armor: () => T(50, 42, 0, 1.15, s % 2 ? O.kite("#334155", tint) : O.roundShield()),
       spell: () => glow(50, 40, 18, tint, 0.7) + T(50, 40, 0, 1.1, O.rune(tint)),
       item: () => T(50, 44, 0, 1.3, O.flask(tint)),
+      // demons (shown on the battlefield during the Apocalypse); the Lucky Sprite is sparkly instead
+      demon: () => card.element === "light"
+        ? glow(50, 40, 20, "#fde68a", 0.8) + rays(50, 40, 12, 30, "#fef9c3", 0.35) + T(50, 40, 0, 1, O.gem("#fde047"))
+        : glow(50, 42, 22, "#dc2626", 0.6) + T(50, 44, 0, 0.42, `
+            <path d="M-48-30Q-70-80-38-92Q-46-60-22-42Z" fill="#3b0a0a" stroke="#000" stroke-width="3"/>
+            <path d="M48-30Q70-80 38-92Q46-60 22-42Z" fill="#3b0a0a" stroke="#000" stroke-width="3"/>
+            <path d="M0-60C-60-60-70 0-54 40C-40 76 40 76 54 40C70 0 60-60 0-60Z" fill="#b91c1c" stroke="#000" stroke-width="4"/>
+            <path d="M-42-8L-8 4M42-8L8 4" stroke="#000" stroke-width="7" stroke-linecap="round"/>
+            <ellipse cx="-24" cy="12" rx="12" ry="8" fill="#ffe14d"/><ellipse cx="24" cy="12" rx="12" ry="8" fill="#ffe14d"/>
+            <path d="M-36 38Q0 66 36 38Q0 52-36 38Z" fill="#1a0000" stroke="#000" stroke-width="3"/>`),
     }[card.type] || (() => T(50, 40, 0, 1, O.gem(tint)));
     return BG[bgKey](s) + obj();
   }

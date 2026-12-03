@@ -101,7 +101,7 @@
   function cardElement(c) {
     if (c.element) return c.element;
     const e = (c.effects || []).find((x) => x.element || x.kind === "drain");
-    return e ? e.element || "dark" : "none";
+    return e ? e.element || "none" : "none";
   }
   // Coloured element badge, e.g. [🔥 Fire].
   function elChip(e = "none") {
@@ -110,7 +110,7 @@
   }
   // What can block an attack of this element.
   function blockHint(e, weapon) {
-    if (e === "dark") return weapon ? "🌑 Any armor blocks, but if even 1 damage gets through it's a K.O.!" : "Any armor blocks it.";
+    if (e === "dark") return "🌑 Any armor blocks, but if even 1 damage gets through it's a K.O.!";
     if (e === "light") return "Only Light armor blocks it.";
     if (COUNTER[e]) return `Only ${ELEMENTS[COUNTER[e]].label} or Light armor blocks it.`;
     return "Any armor blocks it.";
@@ -202,6 +202,7 @@
   }
   // A demon takes effect at once. Nothing can block or prevent it.
   function resolveDemon(p, d) {
+    fx("demon", { target: p.id, demon: d.id }); // shows on the battlefield (+ evil laugh)
     fx("status", { target: p.id, icon: d.icon });
     log(`${d.icon} A ${esc(d.name)} appears before ${nm(p)}!`, "big");
     if (d.damage) dealDamage(p, d.damage, null, d.name);
@@ -232,6 +233,8 @@
       const d = rollDemon();
       if (d) { resolveDemon(p, d); if (p.alive) give(p, 1); return; }
     }
+    // Hand limit: a full hand can't take more (the card is discarded).
+    if (p.hand.length >= C.maxHand) { log(`${nm(p)}'s hand is full, so ${esc(cardName(c))} is discarded.`); return; }
     delete c.disguise;
     if (hasStatusFlag(p, "dream") && Math.random() < 0.5) {
       const other = CARDS.filter((x) => x.id !== c.id);
@@ -341,10 +344,15 @@
   function gainGold(t, n) { t.gold = Math.min(C.maxGold ?? 99, t.gold + n); log(`${nm(t)} gains ${n} gold.`); }
   function addStatus(t, s, turns) {
     if (DISEASES[s]) return infect(t, s); // a disease stage given as a status: use the disease rules
-    if (!t.alive || !STATUSES[s]) return;
-    t.status[s] = Math.max(t.status[s] || 0, turns);
+    if (!t.alive || !STATUSES[s] || !(turns > 0)) return;
+    // Stacking: getting a status you already have adds its turns (up to 99).
+    const had = t.status[s] || 0;
+    t.status[s] = Math.min(99, had + turns);
+    // Gained during your own turn: it doesn't count down until your next turn.
+    if (state.current === t) (t.statusFresh = t.statusFresh || {})[s] = true;
     fx("status", { target: t.id, icon: STATUSES[s].icon });
-    log(`${nm(t)} is afflicted: ${STATUSES[s].icon} ${STATUSES[s].label}.`);
+    log(had ? `${nm(t)}'s ${STATUSES[s].icon} ${STATUSES[s].label} is extended to ${t.status[s]} turns.`
+            : `${nm(t)} is afflicted: ${STATUSES[s].icon} ${STATUSES[s].label}.`);
   }
   function cleanse(t, s) {
     if (!s || s === "disease") t.disease = null;
@@ -383,8 +391,12 @@
     log(`${nm(t)}'s ${d.label} worsens into ${DISEASES[d.next].icon} ${DISEASES[d.next].label}!`);
   }
 
+  // Result of the most recent attack, after any reflection:
+  //   victim = who actually took the hit, source = who dealt it, dealt = damage, reflected = it bounced.
+  // Cards use it so their on-hit statuses, drain, etc. follow a reflected attack.
+  let lastHit = null;
   async function attack(att, def, power, element, opts = {}) {
-    if (!def.alive) return 0;
+    if (!def.alive) { lastHit = { victim: def, source: att, dealt: 0, reflected: !!opts.reflected }; return 0; }
     const elIcon = ELEMENTS[element]?.icon || "";
     log(`${nm(att)} → ${nm(def)}: ${power}${elIcon} ${opts.magic ? "magic" : "attack"}${opts.pierce ? " (piercing)" : ""}`);
     let chosen = [];
@@ -450,14 +462,15 @@
       return 0;
     }
     let dmg = Math.max(0, power - block);
-    // Dark weapon: any damage at all (or blocking with Dark armor) drops HP to 0.
-    if (opts.weapon && element === "dark" && (dmg > 0 || chosen.some((a) => a.element === "dark")) && def.alive) {
+    // Dark attack: any damage at all (or blocking with Dark armor) drops HP to 0.
+    if (element === "dark" && (dmg > 0 || chosen.some((a) => a.element === "dark")) && def.alive) {
       log(`🌑 Dark strike! ${nm(def)} is struck down.`, "big");
       dmg = Math.max(dmg, def.hp);
     }
     if (dmg === 0) { fx("nodmg", { target: def.id }); log(`${nm(def)} takes no damage!`); }
     dealDamage(def, dmg, att);
     sync();
+    lastHit = { victim: def, source: att, dealt: dmg, reflected: !!opts.reflected };
     // Leave the battlefield up so everyone can see what was played and blocked.
     await sleep(shown.length ? (C.blockShowTime ?? 2200) : (C.hitShowTime ?? 900));
     return dmg;
@@ -596,12 +609,16 @@
     for (const t of targets) {
       if (!t.alive || !owner.alive) continue;
       if (move.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= move.hit) { log(`${nm(t)} avoids it.`); continue; }
-      let dealt = 0;
+      let dealt = 0, by = owner, to = t;
       // Attacks go through the normal defend step: armor, element rules, reflection (a reflected move hits the owner).
-      if (move.attack) dealt = await attack(owner, t, move.attack, card.element, { weapon: true, cards: [strip(card)] });
-      if (move.onHit && t.alive && (!move.attack || dealt > 0)) addStatus(t, move.onHit.status, move.onHit.turns);
-      if (move.drain && dealt > 0) heal(owner, dealt); // owner absorbs the damage dealt as HP
-      for (const e of move.effects || []) { const fn = EFFECTS[e.kind]; if (fn && t.alive) await fn(api, owner, t, e); }
+      if (move.attack) {
+        await attack(owner, t, move.attack, card.element, { weapon: true, cards: [strip(card)] });
+        dealt = lastHit?.dealt || 0;
+        if (lastHit?.reflected) { by = lastHit.source; to = lastHit.victim; } // the rest of the move follows the reflection
+      }
+      if (move.onHit && to.alive && (!move.attack || dealt > 0)) addStatus(to, move.onHit.status, move.onHit.turns);
+      if (move.drain && dealt > 0) heal(by, dealt); // whoever dealt the damage absorbs it as HP
+      for (const e of move.effects || []) { const fn = EFFECTS[e.kind]; if (fn && to.alive) await fn(api, by, to, e); }
     }
     sync();
   }
@@ -633,6 +650,7 @@
 
   const api = {
     exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard, receive, cure,
+    lastHit: () => lastHit, // result of the latest attack (see attack())
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
     players: () => state.players,
@@ -673,12 +691,14 @@
       for (const t of targets) {
         // %ATK weapon: each target is hit only with the card's chance (always, with Dark Cloud).
         if (card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
-        const dealt = await attack(p, t, power, element, { pierce, weapon: true });
-        const h = card.onHit;
-        if (h && dealt > 0 && t.alive && (hasStatusFlag(t, "sureHit") || Math.random() < (h.chance ?? 1))) addStatus(t, h.status, h.turns);
+        await attack(p, t, power, element, { pierce, weapon: true });
+        const hit = lastHit, h = card.onHit; // after a reflection, the victim is the attacker
+        if (h && hit && hit.dealt > 0 && hit.victim.alive && (hasStatusFlag(hit.victim, "sureHit") || Math.random() < (h.chance ?? 1)))
+          addStatus(hit.victim, h.status, h.turns);
       }
     } else {
-      for (const t of targets) {
+      for (const target of targets) {
+        let by = p, t = target; // who the card works from / on
         for (const e of card.effects || []) {
           const fn = EFFECTS[e.kind];
           if (!fn) { log(`(unknown effect "${esc(e.kind)}")`); continue; }
@@ -688,7 +708,10 @@
             log(`${nm(t)} avoids it.`);
             continue;
           }
-          await fn(api, p, t, e, card);
+          lastHit = null;
+          await fn(api, by, t, e, card);
+          // Reflected: the rest of the card (statuses etc.) now goes from the reflector onto the caster.
+          if (lastHit?.reflected) { by = lastHit.source; t = lastHit.victim; }
         }
       }
     }
@@ -740,22 +763,6 @@
     return pray();
   }
 
-  async function merchant(p) {
-    const offers = Array.from({ length: C.merchantOffers }, drawCard);
-    log(`🛒 A merchant visits ${nm(p)}.`);
-    const ans = await ask(p, { kind: "merchant", offers });
-    const seen = new Set();
-    for (const i of Array.isArray(ans?.buy) ? ans.buy : []) {
-      if (seen.has(i) || !offers[i]) continue;
-      seen.add(i);
-      const c = offers[i], price = priceOf(c);
-      if (price <= p.gold && p.hand.length < C.maxHand) {
-        p.gold -= price; p.hand.push(c);
-        log(`${nm(p)} buys ${esc(c.name)} for ${price} gold.`);
-      }
-    }
-  }
-
   async function playTurn(p) {
     log(`— ${nm(p)}'s turn (round ${state.round}) —`, "turn");
     for (const k of Object.keys(p.status)) {
@@ -786,13 +793,14 @@
       log(`${nm(p)} cannot act!`);
       await sleep(C.aiDelay);
     } else {
-      if (Math.random() < C.merchantChance) await merchant(p);
       const a = await ask(p, { kind: "turn" });
       await doAction(p, a);
     }
     for (const k of Object.keys(p.status)) {
+      if (p.statusFresh?.[k]) continue; // gained this turn: starts counting next turn
       if (--p.status[k] <= 0) { delete p.status[k]; log(`${nm(p)}'s ${STATUSES[k]?.label || k} wears off.`); }
     }
+    p.statusFresh = {};
     sync();
   }
 
@@ -902,14 +910,6 @@
       return { card: cards[0]?.uid };
     }
     if (req.kind === "buyOffer") return { buy: req.price <= p.gold && Math.random() < 0.75 };
-    if (req.kind === "merchant") {
-      const opts = req.offers.map((c, i) => ({ c, i })).filter(({ c }) => priceOf(c) <= p.gold);
-      if (opts.length && p.hand.length < C.maxHand && Math.random() < 0.7) {
-        opts.sort((a, b) => priceOf(b.c) - priceOf(a.c));
-        return { buy: [opts[0].i] };
-      }
-      return { buy: [] };
-    }
     return null;
   }
 
@@ -1128,7 +1128,7 @@
   }
 
   // =================================================================
-  //  UI: requests from the engine (turn / defend / merchant)
+  //  UI: requests from the engine (turn / defend / pop-ups)
   // =================================================================
   function resetUi() { ui.req = null; ui.done = null; ui.mode = "idle"; ui.selected = null; ui.combo = []; ui.target = null; ui.defend = null; ui.discard = new Set(); }
 
@@ -1138,7 +1138,6 @@
     ui.selected = null; ui.combo = [];
     if (req.kind === "turn") { ui.mode = "pick"; renderGame(); }
     else if (req.kind === "defend") { ui.mode = "defend"; ui.defend = { req, chosen: new Set(), seq: ++defendSeq }; renderGame(); }
-    else if (req.kind === "merchant") showMerchantModal(req);
     else if (req.kind === "exchange") showExchangeModal(req);
     else if (req.kind === "pickCard") showPickCardModal(req);
     else if (req.kind === "buyOffer") showBuyModal(req);
@@ -1214,38 +1213,6 @@
     no.onclick = () => ui.done({ buy: false });
     const btns = el("div", "exchange-row"); btns.append(yes, no);
     box.append(el("div", "modal-sub", `${seller ? esc(seller.name) : "They"} could sell you this. You have ${self?.gold ?? 0} gold.`), row, btns);
-  }
-
-  function showMerchantModal(req) {
-    const self = me();
-    const chosen = new Set();
-    const box = openModal("Ye Olde Merchant");
-    const info = el("div", "modal-sub");
-    const row = el("div", "hand"); row.style.minHeight = "auto"; row.style.justifyContent = "center";
-    const total = () => [...chosen].reduce((s, i) => s + priceOf(req.offers[i]), 0);
-    const upd = () => {
-      info.innerHTML = `💰 Your gold: <b>${self.gold}</b> · Cart: <b>${total()}</b> · Hand ${self.handCount + chosen.size}/${C.maxHand}`;
-      [...row.children].forEach((ce, i) => {
-        const price = priceOf(req.offers[i]);
-        const ok = chosen.has(i) || (total() + price <= self.gold && self.handCount + chosen.size < C.maxHand);
-        ce.classList.toggle("disabled", !ok);
-      });
-    };
-    req.offers.forEach((c, i) => {
-      const ce = cardEl(c, true);
-      ce.appendChild(el("div", "price", `💰 ${priceOf(c)} gold`));
-      ce.onclick = () => {
-        if (ce.classList.contains("disabled")) return;
-        chosen.has(i) ? chosen.delete(i) : chosen.add(i);
-        ce.classList.toggle("selected"); upd();
-      };
-      row.appendChild(ce);
-    });
-    const btn = el("button", "btn big", "Done");
-    btn.onclick = () => ui.done({ buy: [...chosen] });
-    box.append(el("div", "modal-title", "🛒 A wandering merchant appears!"),
-      el("div", "modal-sub small", "\"Got some rare stuff 4 ya, stranger...\""), info, row, btn);
-    upd();
   }
 
   function onHandClick(card) {
@@ -1324,7 +1291,7 @@
     if ((cards.some((c) => c.reflect) || guards.some((g) => g.guard.reflect)) && !req.reflected) return { cards, html: "💠 REFLECT!" };
     const b = cards.reduce((s, c) => s + (c.type === "armor" ? armorValue(c) : c.guard.defense || 0), 0);
     const take = Math.max(0, req.power - b);
-    const darkKill = req.weapon && defElement() === "dark" && (take > 0 || cards.some((c) => c.element === "dark"));
+    const darkKill = defElement() === "dark" && (take > 0 || cards.some((c) => c.element === "dark"));
     if (darkKill) return { cards, html: cards.length ? `🛡 ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
     return { cards, html: take === 0 ? `🛡 ${b}: FULLY BLOCKED!` : cards.length ? `🛡 ${b}: you take ${take}` : `you take ${take}` };
   }
@@ -1393,6 +1360,19 @@
         renderStage();
         flyBetween(playerEls.get(d.player), (stageSides().mine(d.player) || !me() ? $("#stage-left") : $("#stage-right")), "🃏", "projectile", 380);
         break;
+      case "demon": {
+        const dm = DEMONS.find((x) => x.id === d.demon);
+        if (!dm) break;
+        const evil = !dm.boost; // the Lucky Sprite is good news: no laugh
+        lastPlay = {
+          player: d.target, targets: [], seq: ++playSeq, defense: {}, shown: false, shownDef: {},
+          label: `is visited by a ${dm.name}!`,
+          cards: [{ id: "demon-" + dm.id, name: dm.name, type: "demon", element: evil ? "dark" : "light", art: dm.icon, desc: dm.desc, uid: ++playSeq * -1 }],
+        };
+        renderStage();
+        if (evil) { try { window.SFX?.laughSound(); } catch (e) {} }
+        break;
+      }
       case "defend":
         // The defender's cards: shown one by one before the hit lands.
         if (lastPlay && (lastPlay.targets || []).includes(d.target)) {
@@ -1503,8 +1483,38 @@
   function cardArt(c) {
     return c.art || (c.element && c.element !== "none" ? ELEMENTS[c.element]?.icon : "") || TYPE_ICON[c.type] || "❔";
   }
-  function cardEl(c, usable) {
+  // The one line shown under a card's picture in your hand.
+  function compactStat(c) {
+    if (c.type === "weapon") return (c.addon ? `+${c.power} ATK` : `ATK ${c.power}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
+    if (c.type === "armor") return `DEF ${c.defense}${c.magic ? " ✦" : ""}`;
+    if (c.type === "spell") return (c.boost ? `+${c.boost} ATK · ` : "") + `${c.mpCost || 0} MP`;
+    return cardName(c); // items: their name
+  }
+  // Everything about a card, as hover text (for compact cards in your hand).
+  function fullTip(c) {
     const ce = cardElement(c);
+    const typeLabel = isMiracle(c) ? "Miracle" : c.type[0].toUpperCase() + c.type.slice(1);
+    const stat = c.type === "weapon" ? `${c.addon ? "+" : ""}${c.power} ATK${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit)` : ""}`
+      : c.type === "armor" ? `${c.defense} DEF${c.magic ? " (also blocks miracles)" : ""}`
+      : c.type === "spell" ? `${c.mpCost || 0} MP` : "";
+    const plain = (h) => String(h).replace(/<[^>]*>/g, "");
+    const effects = [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "),
+      c.reflect && "Reflects attacks", c.pierce && "Passes through armor", c.onHit && `On hit: ${(STATUSES[c.onHit.status] || DISEASES[c.onHit.status])?.label || c.onHit.status}`,
+      c.desc].filter(Boolean).map(plain).join(". ");
+    return [cardName(c), `${typeLabel}${ce !== "none" ? ` · ${ELEMENTS[ce]?.label}` : ""}${stat ? ` · ${stat}` : ""}`, effects, cardTip(c)].filter(Boolean).join("\n");
+  }
+
+  function cardEl(c, usable, compact = false) {
+    const ce = cardElement(c);
+    if (compact) {
+      // Clean hand card: just the picture and one stat line; hover for the rest.
+      const d = el("div", `card compact type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
+      d.innerHTML = `
+        <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
+        <div class="cstat">${esc(compactStat(c))}</div>`;
+      d.dataset.tip = fullTip(c);
+      return d;
+    }
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
     const elHtml = ce !== "none" ? elChip(ce) : ""; // no element = colourless, no badge
     let stat = "";
@@ -1699,7 +1709,7 @@
       const otherSide = targets.filter((t) => mine(t.id) !== mine(lastPlay.player));
       const aKey = `play:${lastPlay.seq}:${JSON.stringify(sameSide.map((t) => lastPlay.defense[t.id] || null))}`;
       const aBuild = () => {
-        A.append(el("div", "stage-label", `${who ? nm(who) : "?"} plays`));
+        A.append(el("div", "stage-label", `${who ? nm(who) : "?"} ${lastPlay.label ? esc(lastPlay.label) : "plays"}`));
         // Reveal one by one only the first time, and not for your own cards.
         const fresh = lastPlay.player !== net.myId && !lastPlay.shown;
         lastPlay.shown = true;
@@ -1737,8 +1747,32 @@
     L.onclick = !armed ? null : ui.mode === "defend" ? confirmDefend : confirmPlay;
   }
 
+  let apocShown = false;
+  function playApocalypseIntro() {
+    try { window.SFX?.sirenSound(); } catch (e) {}
+    const fx = el("div", "", `
+      <div class="apoc-flash"></div>
+      <svg class="apoc-devil" viewBox="0 0 200 200" aria-hidden="true">
+        <path d="M52 70Q30 20 62 8Q54 40 78 58Z" fill="#3b0a0a" stroke="#000" stroke-width="3"/>
+        <path d="M148 70Q170 20 138 8Q146 40 122 58Z" fill="#3b0a0a" stroke="#000" stroke-width="3"/>
+        <path d="M100 40C40 40 30 100 46 140C60 176 140 176 154 140C170 100 160 40 100 40Z" fill="#c1121f" stroke="#000" stroke-width="4"/>
+        <path d="M58 92L92 104M142 92L108 104" stroke="#000" stroke-width="7" stroke-linecap="round"/>
+        <ellipse cx="76" cy="112" rx="13" ry="9" fill="#ffe14d"/><ellipse cx="124" cy="112" rx="13" ry="9" fill="#ffe14d"/>
+        <ellipse cx="78" cy="113" rx="3" ry="7" fill="#000"/><ellipse cx="122" cy="113" rx="3" ry="7" fill="#000"/>
+        <path d="M62 138Q100 170 138 138Q100 152 62 138Z" fill="#1a0000" stroke="#000" stroke-width="3"/>
+        <path d="M70 140L76 150L82 143L88 154L94 145L100 156L106 145L112 154L118 143L124 150L130 140" fill="#fff8e1" stroke="#000" stroke-width="1.5"/>
+        <path d="M100 172Q104 190 96 196Q112 192 108 172Z" fill="#7a0a0a" stroke="#000" stroke-width="2"/>
+      </svg>`);
+    fx.id = "apoc-fx";
+    document.body.appendChild(fx);
+    setTimeout(() => fx.remove(), 2600);
+  }
+
   function renderGame() {
     if (!view) return;
+    // The Apocalypse begins: red flash, a jump-scare devil, a siren. Then the background stays red.
+    if (view.apocalypse && !apocShown) { apocShown = true; playApocalypseIntro(); }
+    if (!view.apocalypse) apocShown = false;
     document.body.classList.toggle("apocalypse", !!view.apocalypse); // the background turns red
     const left = view.apocalypseAt ? view.apocalypseAt - (view.turnCount + 1) : null;
     $("#room-badge").textContent = [net.code && `ROOM: ${net.code}`, `TURN ${view.turnCount + 1}`,
@@ -1746,7 +1780,11 @@
     const self = me();
     // New turn: wipe the last fight off the battlefield.
     const tk = `${view.round}:${view.current}`;
-    if (tk !== turnKey) { turnKey = tk; lastPlay = null; }
+    if (tk !== turnKey) {
+      turnKey = tk; lastPlay = null;
+      // Your turn to act: sound the gong.
+      if (!view.over && view.current === net.myId && self?.alive) { try { window.SFX?.gongSound(); } catch (e) {} }
+    }
     renderPlayers(self);
     renderStage();
 
@@ -1786,7 +1824,7 @@
 
     }
     for (const c of handShown) {
-      const ce = cardEl(c, clickable(c, false));
+      const ce = cardEl(c, clickable(c, false), true);
       if (!seenHand.has(c.uid)) seenHand.set(c.uid, now + newCount++ * 110); // newly drawn
       const since = now - seenHand.get(c.uid);
       if (since < DRAW_MS) {
@@ -1820,7 +1858,7 @@
     const learned = self?.miracles || [];
     $("#miracle-count").textContent = `${learned.length}/${C.maxMiracles ?? 6}`;
     for (const c of learned) {
-      const ce = cardEl(c, clickable(c, true));
+      const ce = cardEl(c, clickable(c, true), true);
       decorate(ce, c);
       mir.appendChild(ce);
     }
@@ -1892,7 +1930,7 @@
         <li><b>Learning</b>: cast a miracle once and it's learned. It moves to ur Miracles panel and u can cast it again on any turn, as long as u have the MP.</li>
         <li><b>Limit</b>: u can know ${C.maxMiracles ?? 6} miracles. Learning one more makes u forget the oldest.</li>
         <li><b>Drawing</b>: casting a miracle gives u a new card, unless ur hand is already at ${C.maxHand}.</li>
-        <li><b>Protection</b>: learned miracles can't be stolen. Unlearned ones cost 0 gold at the merchant.</li>
+        <li><b>Protection</b>: learned miracles can't be stolen or bought. Unlearned ones are worth 0 gold when sold or bought.</li>
         <li><b>Timing</b>: attacks, heals and weapon boosts are cast on ur turn (add a boost to a weapon like a +ATK card). Defensive ones are cast when ur attacked.</li>
         <li><b>Elements</b>: attack miracles follow the normal element rules and can be bounced back by 💠 armor.</li>
       </ul>
@@ -1907,7 +1945,7 @@
       (every player's turn counts). When it begins the background turns red and Discard becomes Sacrifice (throw cards away, draw as many new ones).
       Every card u receive has a 25% chance to be a demon instead. A demon hits u at once and nothing can block it, then u get another card (which can be a demon too):
       <ul>${DEMONS.map((d) => `<li>${d.icon} <b>${esc(d.name)}</b> (${d.chance}%): ${esc(d.desc || "")}</li>`).join("")}</ul>
-      <h3>Gold &amp; the merchant</h3>Sometimes a merchant shows up and sells cards. K.O. someone and u steal their gold!
+      <h3>Gold</h3>Gold is used by trading cards like Sell and Buy. K.O. someone and u take their gold!
       <h3>Status effects</h3>${Object.values(STATUSES).map((s) => `${s.icon} ${esc(s.label)}`).join(" · ")}
       <ul>
         <li>🌫️ <b>Fog</b>: u can't see the other players, and a card u use on an enemy hits someone at random.</li>

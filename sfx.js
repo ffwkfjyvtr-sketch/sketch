@@ -2,7 +2,7 @@
 //  SKETCH — SOUND EFFECTS
 //  Tiny click sounds made on the fly with Web Audio (no sound files).
 //  Cards: a soft paper flick. Buttons: a crisp mechanical switch click.
-//  Hits: a whip crack.
+//  Hits: a whip crack. Your turn: a gong.
 // =====================================================================
 (function () {
   // Volume 0..1, set with the slider in the footer and remembered between visits.
@@ -115,6 +115,83 @@
     burst(a, c, "lowpass", 320, 0.7, 0.3 * level, 0.02);                // low snap
   }
 
+  // Gong: a soft mallet thump, then a deep metallic tone made of a low note
+  // plus slightly out-of-tune overtones, ringing out over a couple of seconds.
+  function gongSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, base = 98;
+    burst(a, t, "lowpass", 260, 0.7, 0.35, 0.06);               // mallet thump
+    const partials = [[1, 0.5, 2.6], [1.47, 0.28, 2.0], [2.09, 0.2, 1.6], [2.76, 0.12, 1.2], [3.9, 0.07, 0.8], [5.4, 0.04, 0.5]];
+    for (const [ratio, level, len] of partials) {
+      const o = a.createOscillator(); o.type = "sine";
+      const f0 = base * ratio;
+      o.frequency.setValueAtTime(f0 * 1.012, t);                  // a slight pitch drop as it settles
+      o.frequency.exponentialRampToValueAtTime(f0, t + 0.4);
+      const lfo = a.createOscillator(), lg = a.createGain();      // gentle shimmer
+      lfo.frequency.value = 3 + ratio; lg.gain.value = f0 * 0.004;
+      lfo.connect(lg).connect(o.frequency);
+      const g = a.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level * 0.55, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g).connect(master);
+      o.start(t); o.stop(t + len + 0.05); lfo.start(t); lfo.stop(t + len + 0.05);
+    }
+  }
+
+  // Apocalypse siren: an air-raid wail rising and falling twice.
+  function sirenSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, len = 3.8;
+    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1600;
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.35);
+    g.gain.setValueAtTime(0.22, t + len - 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    lp.connect(g).connect(master);
+    for (const detune of [0, 7]) {
+      const o = a.createOscillator(); o.type = "sawtooth"; o.detune.value = detune;
+      o.frequency.setValueAtTime(330, t);
+      o.frequency.linearRampToValueAtTime(820, t + 0.95);   // up
+      o.frequency.linearRampToValueAtTime(380, t + 1.9);    // down
+      o.frequency.linearRampToValueAtTime(820, t + 2.85);   // up
+      o.frequency.linearRampToValueAtTime(300, t + len);    // and fade down
+      o.connect(lp); o.start(t); o.stop(t + len + 0.05);
+    }
+  }
+
+  // Evil laugh: "mwa-ha-ha-ha", deep vocal-ish bursts that slide down in pitch.
+  function laughSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t0 = a.currentTime;
+    const syll = [[0, 0.32, 150, 120], [0.42, 0.17, 165, 140], [0.66, 0.17, 150, 128], [0.9, 0.17, 138, 116], [1.14, 0.3, 125, 92]];
+    for (const [at, len, f1, f2] of syll) {
+      const t = t0 + at;
+      const o = a.createOscillator(); o.type = "sawtooth";
+      o.frequency.setValueAtTime(f1, t);
+      o.frequency.exponentialRampToValueAtTime(f2, t + len);
+      const vib = a.createOscillator(), vg = a.createGain(); vib.frequency.value = 7; vg.gain.value = 4;
+      vib.connect(vg).connect(o.frequency);
+      // two "mouth" formants make it sound like a voice saying "ha"
+      const out = a.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(0.3, t + 0.03);
+      out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      for (const [fq, q, lv] of [[750, 5, 1], [1150, 6, 0.6], [2400, 8, 0.25]]) {
+        const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = fq; bp.Q.value = q;
+        const lg = a.createGain(); lg.gain.value = lv;
+        o.connect(bp).connect(lg).connect(out);
+      }
+      out.connect(master);
+      o.start(t); o.stop(t + len + 0.05); vib.start(t); vib.stop(t + len + 0.05);
+      burst(a, t, "highpass", 1800, 0.7, 0.05, 0.05); // breathy "h"
+    }
+  }
+
   // One listener for the whole page decides which sound fits the click.
   document.addEventListener("click", (e) => {
     const t = e.target;
@@ -149,5 +226,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hookSlider);
   else hookSlider();
 
-  window.SFX = { cardSound, buttonSound, hitSound, setVolume };
+  window.SFX = { cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, setVolume };
 })();

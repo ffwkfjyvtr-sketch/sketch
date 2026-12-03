@@ -16,15 +16,13 @@ window.GAME_CONFIG = {
   startHand: 7,          // cards dealt at the start
   drawPerUsedCard: 1,    // base rule: every card you use (incl. +ATK cards and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
-  maxHand: 18,           // casting a miracle gives a card unless your hand is at this size
+  maxHand: 16,           // most cards a player can hold; no card is received past this
   maxMiracles: 6,        // learned miracles you can know; learning one more forgets the oldest
   diseaseWorsenChance: 0.05, // chance per turn that a disease gets worse on its own
   apocalypseTurn: 0,     // default lobby setting: turn the Apocalypse starts (0 = off; the host picks 1/50/75/100/150 in the lobby)
   guardianActChance: 0.25,  // after each enemy turn, chance a guardian acts on its own
   guardianLeaveChance: 0.1, // each time its owner takes damage, chance the guardian leaves
   guardianMoveOdds: [30, 25, 20, 15, 10], // how often a guardian picks its 1st..5th move
-  merchantChance: 0.18,  // chance a merchant visits at the start of a turn
-  merchantOffers: 3,
   aiDelay: 700,          // ms the AI "thinks"
   fxDelay: 900,          // ms a played card stays in focus before it resolves
   blockShowTime: 2200,   // ms the battlefield stays up after someone blocks with armor
@@ -94,7 +92,8 @@ window.DISEASES = {
 // Add a new kind here, then use it in a card's `effects` list.
 window.EFFECTS = {
   damage:     (api, u, t, e) => api.attack(u, t, e.amount, e.element || "none", { magic: true }),
-  drain:      async (api, u, t, e) => { const dealt = await api.attack(u, t, e.amount, e.element || "dark", { magic: true }); api.heal(u, dealt); },
+  // drain: heals whoever actually dealt the damage (the reflector, if it was reflected)
+  drain:      async (api, u, t, e) => { await api.attack(u, t, e.amount, e.element || "none", { magic: true }); const h = api.lastHit(); if (h && h.dealt > 0) api.heal(h.source, h.dealt); },
   heal:       (api, u, t, e) => api.heal(t, e.amount),
   mp:         (api, u, t, e) => api.gainMP(t, e.amount),
   gold:       (api, u, t, e) => api.gainGold(t, e.amount),
@@ -123,7 +122,7 @@ window.EFFECTS = {
 
 // ---------- Cards ----------
 // Common fields: id, name, type (weapon|armor|spell|item), weight (draw
-// frequency, default 10), price (merchant cost), desc (optional).
+// frequency, default 10), price (what it's worth when bought or sold), desc (optional).
 //
 // Pricing (what a card costs to buy or sell):
 //   armor:   $1 per point of defense
@@ -273,7 +272,7 @@ window.CARDS = [
   { id: "thunder",   name: "Thunderclap",    type: "spell", mpCost: 5, target: "all_enemies", weight: 4, price: 9,
     effects: [{ kind: "damage", amount: 4, element: "none" }] },
   { id: "leech",     name: "Life Leech",     type: "spell", mpCost: 4, target: "enemy",       weight: 4, price: 7,
-    effects: [{ kind: "drain", amount: 5, element: "dark" }] },
+    effects: [{ kind: "drain", amount: 5, element: "none" }] },
   { id: "plague",    name: "Plague",         type: "spell", mpCost: 3, target: "enemy",       weight: 4, price: 6,
     effects: [{ kind: "status", status: "poison", turns: 3 }] },
   { id: "hex",       name: "Hex",            type: "spell", mpCost: 3, target: "enemy",       weight: 4, price: 5,
