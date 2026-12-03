@@ -13,7 +13,7 @@
 
   const ROOM_PREFIX = "sketch-v1-";
   const MAX_PLAYERS = 8;
-  const COLORS = ["#7dd3fc", "#fca5a5", "#86efac", "#fcd34d", "#c4b5fd", "#f9a8d4", "#fdba74", "#5eead4"];
+  const COLORS = ["#0284c7", "#dc2626", "#16a34a", "#ca8a04", "#7c3aed", "#db2777", "#ea580c", "#0d9488"];
   const BOT_NAMES = C.players.filter((p) => !p.human).map((p) => p.name).concat(["Vex", "Mira", "Tok", "Ash", "Juno", "Kael"]);
 
   const $ = (s) => document.querySelector(s);
