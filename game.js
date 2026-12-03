@@ -849,7 +849,7 @@
   }
 
   function resetBoard() {
-    $("#players").innerHTML = ""; playerEls.clear();
+    $("#players-left").innerHTML = ""; $("#players-right").innerHTML = ""; playerEls.clear();
     lastPlay = null; stageKey = null;
     $("#stage-body").innerHTML = "";
   }
@@ -918,10 +918,15 @@
   }
 
   function renderPlayers(self) {
-    const pl = $("#players");
-    for (const p of view.players) {
+    const left = $("#players-left"), right = $("#players-right");
+    // You (or the first player, when spectating) + teammates on the left, everyone else on the right
+    const anchor = self || view.players[0];
+    const ordered = [...view.players].sort((a, b) => (b.id === anchor.id) - (a.id === anchor.id));
+    for (const p of ordered) {
       let d = playerEls.get(p.id);
-      if (!d) { d = el("div", "player"); pl.appendChild(d); playerEls.set(p.id, d); }
+      if (!d) { d = el("div", "player"); playerEls.set(p.id, d); }
+      const col = sameTeam(anchor, p) ? left : right;
+      if (d.parentNode !== col) col.appendChild(d);
       d.classList.toggle("current", p.id === view.current);
       d.classList.toggle("dead", !p.alive);
       const tgt = ui.mode === "target" && isValidTarget(self, ui.selected, p);

@@ -129,10 +129,13 @@ table.form td { padding: 3px 6px; }
 #lobby-host-controls { display: flex; justify-content: space-between; }
 
 /* ---------- players ---------- */
-#players { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.side-col { width: 168px; }
+.players-col { display: flex; flex-direction: column; gap: 14px; }
+.side-label { text-align: center; font-weight: bold; font-size: 11px; padding: 2px; margin-bottom: 6px; border: 2px outset #fff; color: #fff; text-shadow: 1px 1px 0 #000; }
+.side-label.ally { background: linear-gradient(#3399ff, #003399); }
+.side-label.foe { background: linear-gradient(#ff5555, #880000); }
 .player {
   position: relative;
-  width: 160px;
   background: #fff; border: 2px outset #fff; padding: 0 0 4px;
   transition: transform .15s;
 }
@@ -178,7 +181,7 @@ table.form td { padding: 3px 6px; }
 #controls .btn { font-size: 10px; padding: 1px 8px; }
 
 /* ---------- log ---------- */
-#log { height: 560px; overflow-y: auto; background: #000; color: #c0c0c0; font-family: "Courier New", monospace; font-size: 11px; border: 2px inset #fff; }
+#log { height: 170px; overflow-y: auto; background: #000; color: #c0c0c0; font-family: "Courier New", monospace; font-size: 11px; border: 2px inset #fff; }
 .log-line { padding: 1px 0; }
 .log-line.turn { color: #00ffff; margin-top: 6px; border-top: 1px dashed #444; padding-top: 3px; }
 .log-line.big { color: #ffff00; font-weight: bold; }
