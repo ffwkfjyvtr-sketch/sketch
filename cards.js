@@ -9,7 +9,7 @@ window.GAME_CONFIG = {
   startHP: 40,
   maxHP: 99,
   startMP: 8,
-  maxMP: 30,
+  maxMP: 99,
   maxGold: 99,           // most money (gold) a player can hold
   mpRegen: 0,            // MP gained at the start of each of your turns (0 = MP only comes from cards)
   startGold: 10,
@@ -47,7 +47,7 @@ window.GAME_CONFIG = {
 //   Water attack: Fire or Light armor  Wood attack:  Earth or Light armor
 //   Earth attack: Wood or Light armor  Light attack: Light armor only
 //   Dark attack:  any armor, but if even 1 damage gets through the target's HP
-//                 goes to 0. Dark armor can't stop that: the target dies anyway.
+//                 goes to 0. (There is no Dark armor.)
 // Combining "+" weapons: same element is kept; Light + Fire/Water/Wood/Earth
 // becomes that element; any other mix (incl. Dark + anything) has no element.
 // Stacking armor: mixed elements count as no element; Light fits with any.
@@ -111,11 +111,11 @@ window.EFFECTS = {
   passCard:   (api, u, t, e, card) => api.passCard(u, t, card),        // the played card goes into the target's hand
   slayGuardian: (api, u, t, e) => api.slayGuardian(u, t),             // kill the target's guardian (it can be summoned again later)
   selfDamage: (api, u, t, e) => api.dealDamage(u, e.amount, u, e.reason || "recoil"), // the user takes damage
-  steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); t.gold -= g; u.gold += g; api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
+  steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); t.gold -= g; u.gold = Math.min(window.GAME_CONFIG.maxGold ?? 99, u.gold + g); api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
   steal_card: (api, u, t, e) => {
     for (let i = 0; i < (e.amount || 1) && t.hand.length; i++) {
       const c = t.hand.splice(Math.floor(Math.random() * t.hand.length), 1)[0];
-      u.hand.push(c);
+      api.receive(u, c); // (Dream can disguise it)
       api.log(`${u.name} snatches a card from ${t.name}.`);
     }
   },
@@ -125,16 +125,24 @@ window.EFFECTS = {
 // Common fields: id, name, type (weapon|armor|spell|item), weight (draw
 // frequency, default 10), price (merchant cost), desc (optional).
 //
+// Pricing (what a card costs to buy or sell):
+//   armor:   $1 per point of defense
+//   weapons: $1 per 2 attack, rounded up (they're harder to use well than armor)
+//   extras:  Fire/Water/Wood/Earth +$1 (armor +$2), Light +$3 (armor +$5), Dark +$4 (armor +$2),
+//            add-on +$1, pierce +$3, hits all enemies +$3, on-hit status +$2,
+//            blocks miracles (magic) +$2, reflect +$5
 // Optional on any card: art (an emoji or short text shown on the card).
 // Optional on any card: explodeChance: 0..1 (each start of the holder's turn, chance it goes off for
 //                       explodeDamage, default 1000, to the holder; the card is used up).
 // target "random_enemy": the card hits a random enemy (no aiming).
+// Optional on armor: neutralize: true (when used to defend, the attack loses its element).
 // Optional on any card: needsGuardian: true (can only target a player who has a guardian).
 // Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
 //                       demon: true (only drawn during the Apocalypse, see demonChance).
 //
 // weapon: power, element, target ("enemy" | "all_enemies"),
-//         pierce (ignores armor), onHit {status, turns, chance},
+//         pierce (ignores armor), onHit {status, turns, chance} (status can also be a disease stage, e.g. "cold"),
+//         hit: 0..1 (a %ATK weapon: each target is hit only with this chance; Dark Cloud makes it certain),
 //         addon (can be stacked onto another weapon attack: powers add up,
 //                elements combine as described under Elements above)
 // armor:  defense, element, magic (can also block spells),
@@ -183,39 +191,66 @@ window.GUARDIANS = {
 window.CARDS = [
   // ----- Weapons -----
   { id: "dagger",    name: "Rusty Dagger",   type: "weapon", power: 3, element: "none",  weight: 12, price: 3, addon: true, art: "🗡️" },
-  { id: "whetstone", name: "Whetstone",      type: "weapon", power: 2, element: "none",  weight: 7,  price: 3, addon: true, art: "🔪" },
-  { id: "emberoil",  name: "Ember Oil",      type: "weapon", power: 1, element: "fire",  weight: 4,  price: 4, addon: true, art: "🔥" },
-  { id: "frostoil",  name: "Frost Oil",      type: "weapon", power: 1, element: "water", weight: 4,  price: 4, addon: true, art: "💧" },
+  { id: "whetstone", name: "Whetstone",      type: "weapon", power: 2, element: "none",  weight: 7,  price: 2, addon: true, art: "🔪" },
+  { id: "emberoil",  name: "Ember Oil",      type: "weapon", power: 1, element: "fire",  weight: 4,  price: 3, addon: true, art: "🔥" },
+  { id: "frostoil",  name: "Frost Oil",      type: "weapon", power: 1, element: "water", weight: 4,  price: 3, addon: true, art: "💧" },
   { id: "copperclub", name: "Copper Club",   type: "weapon", power: 1, element: "none",  weight: 6, price: 1 },
   { id: "silverclub", name: "Silver Club",   type: "weapon", power: 1, element: "none",  weight: 3, price: 10 },
   { id: "diamondclub", name: "Diamond Club", type: "weapon", power: 1, element: "none",  weight: 1, price: 24 },
-  { id: "sword",     name: "Iron Sword",     type: "weapon", power: 5, element: "none",  weight: 12, price: 5 },
-  { id: "axe",       name: "War Axe",        type: "weapon", power: 8, element: "none",  weight: 7,  price: 9 },
-  { id: "flame",     name: "Flame Brand",    type: "weapon", power: 6, element: "fire",  weight: 7,  price: 7 },
-  { id: "maul",      name: "Stone Maul",     type: "weapon", power: 7, element: "earth", weight: 7,  price: 8 },
-  { id: "bow",       name: "Yew Longbow",    type: "weapon", power: 5, element: "wood",  weight: 7,  price: 6 },
-  { id: "fang",      name: "Venom Fang",     type: "weapon", power: 3, element: "dark",  weight: 3,  price: 6,
+  { id: "sword",     name: "Iron Sword",     type: "weapon", power: 5, element: "none",  weight: 12, price: 3 },
+  { id: "axe",       name: "War Axe",        type: "weapon", power: 8, element: "none",  weight: 7,  price: 4 },
+  { id: "flame",     name: "Flame Brand",    type: "weapon", power: 6, element: "fire",  weight: 7,  price: 4 },
+  { id: "maul",      name: "Stone Maul",     type: "weapon", power: 7, element: "earth", weight: 7,  price: 5 },
+  { id: "bow",       name: "Yew Longbow",    type: "weapon", power: 5, element: "wood",  weight: 7,  price: 4 },
+  { id: "fang",      name: "Venom Fang",     type: "weapon", power: 3, element: "none",  weight: 5,  price: 4,
     onHit: { status: "poison", turns: 3, chance: 1 }, desc: "Poisons on hit (3 turns)." },
-  { id: "ghost",     name: "Ghost Blade",    type: "weapon", power: 4, element: "none",  weight: 4,  price: 9,
+  { id: "ghost",     name: "Ghost Blade",    type: "weapon", power: 4, element: "none",  weight: 4,  price: 5,
     pierce: true, desc: "Passes through armor." },
-  { id: "chakram",   name: "Twin Chakram",   type: "weapon", power: 3, element: "none",  weight: 4,  price: 8,
+  { id: "chakram",   name: "Twin Chakram",   type: "weapon", power: 3, element: "none",  weight: 4,  price: 5,
     target: "all_enemies", desc: "Hits every enemy." },
-  { id: "sunlance",  name: "Sunlance",       type: "weapon", power: 9, element: "light", weight: 2, price: 14 },
+  { id: "sunlance",  name: "Sunlance",       type: "weapon", power: 9, element: "light", weight: 2, price: 8 },
+
+  // filler weapons: price ~ ATK, rarer as they get stronger
+  { id: "stick",       name: "Walking Stick",    type: "weapon", power: 2,  element: "none",  weight: 8, price: 1 },
+  { id: "shortsword",  name: "Short Sword",      type: "weapon", power: 4,  element: "none",  weight: 7, price: 2 },
+  { id: "spikedclub",  name: "Spiked Club",      type: "weapon", power: 6,  element: "none",  weight: 6, price: 3 },
+  { id: "longsword",   name: "Longsword",        type: "weapon", power: 7,  element: "none",  weight: 5, price: 4 },
+  { id: "greatsword",  name: "Greatsword",       type: "weapon", power: 9,  element: "none",  weight: 3, price: 5 },
+  { id: "warhammer",   name: "War Hammer",       type: "weapon", power: 11, element: "none",  weight: 2, price: 6 },
+  { id: "cleaver",     name: "Giant's Cleaver",  type: "weapon", power: 13, element: "none",  weight: 1, price: 7 },
+  { id: "coralknife",  name: "Coral Knife",      type: "weapon", power: 3,  element: "water", weight: 5, price: 3 },
+  { id: "trident",     name: "Tide Trident",     type: "weapon", power: 6,  element: "water", weight: 4, price: 4 },
+  { id: "thornspear",  name: "Thorn Spear",      type: "weapon", power: 6,  element: "wood",  weight: 4, price: 4 },
+  { id: "granitefist", name: "Granite Gauntlet", type: "weapon", power: 4,  element: "earth", weight: 4, price: 3 },
+  { id: "glowstaff",   name: "Glow Staff",       type: "weapon", power: 4,  element: "light", weight: 2, price: 5 },
 
   // ----- Armor -----
   { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 14, price: 3 },
   { id: "vest",      name: "Leather Vest",   type: "armor", defense: 2, element: "none",  weight: 10, price: 2 },
-  { id: "plate",     name: "Iron Plate",     type: "armor", defense: 6, element: "none",  weight: 8,  price: 8 },
-  { id: "tower",     name: "Tower Shield",   type: "armor", defense: 9, element: "none",  weight: 3,  price: 12 },
-  { id: "cloak_f",   name: "Salamander Cloak", type: "armor", defense: 3, element: "fire",  weight: 6, price: 6, magic: true },
-  { id: "cloak_w",   name: "Tide Buckler",   type: "armor", defense: 3, element: "water", weight: 6, price: 6, magic: true },
-  { id: "cloak_e",   name: "Rootguard",      type: "armor", defense: 3, element: "earth", weight: 6, price: 6, magic: true },
-  { id: "cloak_a",   name: "Barkskin Mantle", type: "armor", defense: 3, element: "wood",  weight: 6, price: 6, magic: true },
-  { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 6, price: 8,
-    magic: true, desc: "Also blocks spells." },
-  { id: "mirror",    name: "Mirror Charm",   type: "armor", defense: 0, element: "light", weight: 3, price: 10, magic: true, reflect: true, art: "💠" },
-  { id: "veil",      name: "Shadow Veil",    type: "armor", defense: 4, element: "dark",  weight: 4, price: 7, magic: true },
+  { id: "plate",     name: "Iron Plate",     type: "armor", defense: 6, element: "none",  weight: 8,  price: 6 },
+  { id: "tower",     name: "Tower Shield",   type: "armor", defense: 9, element: "none",  weight: 3,  price: 9 },
+  { id: "cloak_f",   name: "Salamander Cloak", type: "armor", defense: 3, element: "fire",  weight: 6, price: 7, magic: true },
+  { id: "cloak_w",   name: "Tide Buckler",   type: "armor", defense: 3, element: "water", weight: 6, price: 7, magic: true },
+  { id: "cloak_e",   name: "Rootguard",      type: "armor", defense: 3, element: "earth", weight: 6, price: 7, magic: true },
+  { id: "cloak_a",   name: "Barkskin Mantle", type: "armor", defense: 3, element: "wood",  weight: 6, price: 7, magic: true },
+  { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 6, price: 7,
+    magic: true, desc: "Also blocks miracles." },
+  { id: "mirror",    name: "Mirror Charm",   type: "armor", defense: 0, element: "light", weight: 3, price: 12, magic: true, reflect: true, art: "💠" },
 
+  // filler armor: price ~ DEF (elemental a bit more, Light the most)
+  { id: "cap",          name: "Padded Cap",      type: "armor", defense: 1,  element: "none",  weight: 8, price: 1 },
+  { id: "chainshirt",   name: "Chain Shirt",     type: "armor", defense: 4,  element: "none",  weight: 7, price: 4 },
+  { id: "helm",         name: "Steel Helm",      type: "armor", defense: 5,  element: "none",  weight: 6, price: 5 },
+  { id: "knightshield", name: "Knight's Shield", type: "armor", defense: 7,  element: "none",  weight: 3, price: 7 },
+  { id: "fortress",     name: "Fortress Plate",  type: "armor", defense: 10, element: "none",  weight: 1, price: 10 },
+  { id: "coralshield",  name: "Coral Shield",    type: "armor", defense: 5,  element: "water", weight: 3, price: 7 },
+  { id: "emberguard",   name: "Ember Guard",     type: "armor", defense: 5,  element: "fire",  weight: 3, price: 7 },
+  { id: "oakshield",    name: "Oakbark Shield",  type: "armor", defense: 5,  element: "wood",  weight: 3, price: 7 },
+  { id: "stonebulwark", name: "Stone Bulwark",   type: "armor", defense: 5,  element: "earth", weight: 3, price: 7 },
+  { id: "haloward",     name: "Halo Ward",       type: "armor", defense: 3,  element: "light", weight: 1, price: 8 },
+
+  { id: "nullward",     name: "Null Ward",       type: "armor", defense: 0,  element: "none",  weight: 3, price: 15, magic: true,
+    neutralize: true, desc: "When attacked: removes the attack's element." },
   // ----- Spells -----
   { id: "firebolt",  name: "Firebolt",       type: "spell", mpCost: 3, target: "enemy",       weight: 7, price: 6,
     effects: [{ kind: "damage", amount: 6, element: "fire" }] },
@@ -259,11 +294,24 @@ window.CARDS = [
     effects: [{ kind: "sell" }] },
   { id: "buy",       name: "Buy",            type: "item", target: "enemy", weight: 3, price: 5, art: "🛍️",
     effects: [{ kind: "buy" }] },
+  // HP / MP restoratives: 5 / 10 / 15 for $1 / $2 / $3
+  { id: "bandage",   name: "Bandage",         type: "item", target: "self",  weight: 7,  price: 1,
+    effects: [{ kind: "heal", amount: 5 }] },
+  { id: "tonic",     name: "Herbal Tonic",    type: "item", target: "self",  weight: 5,  price: 2,
+    effects: [{ kind: "heal", amount: 10 }] },
+  { id: "draught",   name: "Healing Draught", type: "item", target: "self",  weight: 3,  price: 3,
+    effects: [{ kind: "heal", amount: 15 }] },
+  { id: "manadrop",  name: "Mana Drop",       type: "item", target: "self",  weight: 7,  price: 1,
+    effects: [{ kind: "mp", amount: 5 }] },
+  { id: "manavial",  name: "Mana Vial",       type: "item", target: "self",  weight: 5,  price: 2,
+    effects: [{ kind: "mp", amount: 10 }] },
+  { id: "manaflask", name: "Mana Flask",      type: "item", target: "self",  weight: 3,  price: 3,
+    effects: [{ kind: "mp", amount: 15 }] },
   { id: "potion",    name: "Health Potion",  type: "item", target: "self",  weight: 10, price: 5,
     effects: [{ kind: "heal", amount: 8 }] },
   { id: "elixir",    name: "Elixir",         type: "item", target: "self",  weight: 3,  price: 12,
     effects: [{ kind: "heal", amount: 20 }, { kind: "mp", amount: 5 }] },
-  { id: "crystal",   name: "Mana Crystal",   type: "item", target: "self",  weight: 6,  price: 5,
+  { id: "crystal",   name: "Mana Crystal",   type: "item", target: "self",  weight: 9,  price: 5,
     effects: [{ kind: "mp", amount: 6 }] },
   { id: "pouch",     name: "Coin Pouch",     type: "item", target: "self",  weight: 5,  price: 3,
     effects: [{ kind: "gold", amount: 10 }] },

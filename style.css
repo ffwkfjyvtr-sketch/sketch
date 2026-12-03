@@ -463,5 +463,18 @@ table.form td { padding: 4px 6px; }
 .card.pray-card.discard-card:hover:not(.disabled) { background: #46463f; border-color: #2a2a26; }
 .card.pray-card.discard-card.on { background: #33332e; border-color: #1c1c19; }
 .card.pray-card.discard-card.on .pray-label { color: #fff; }
-.guardian-row { font-weight: bold; color: var(--green-700); border-top: 1px dotted var(--line); margin-top: 2px; padding-top: 2px; cursor: help; }
-.prow .st { cursor: help; }
+.guardian-row { font-weight: bold; color: var(--green-700); border-top: 1px dotted var(--line); margin-top: 2px; padding-top: 2px; }
+
+/* ---------- hover tooltip ---------- */
+#tip {
+  position: fixed; z-index: 100; max-width: 280px; pointer-events: none;
+  background: #1c2b19; color: #eef7e6; border: 1px solid var(--frame); box-shadow: var(--drop);
+  padding: 6px 9px; font-size: 12px; line-height: 1.4; white-space: pre-line;
+}
+
+/* ---------- player stats as numbers ---------- */
+.pstats { display: flex; justify-content: space-between; gap: 4px; padding: 4px 6px 2px; font-weight: bold; font-size: 13px; }
+.pstats span { flex: 1; text-align: center; background: #f2f7ee; border: 1px solid var(--line); padding: 1px 0; }
+.pstats .st-hp { color: #b3261e; }
+.pstats .st-mp { color: #1f5fbf; }
+.pstats .st-gold { color: #8a6414; }

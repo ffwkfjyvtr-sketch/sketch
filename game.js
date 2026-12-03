@@ -193,15 +193,20 @@
     log("☄️ The Apocalypse begins! Discard becomes Sacrifice.", "big");
     sync();
   }
+  // A card is given to a player. Dream: 50% chance it looks like a different
+  // card (it still works as itself).
+  function receive(p, c) {
+    delete c.disguise;
+    if (hasStatusFlag(p, "dream") && Math.random() < 0.5) {
+      const other = CARDS.filter((x) => x.id !== c.id);
+      if (other.length) c.disguise = { ...pick(other) };
+    }
+    p.hand.push(c);
+  }
   function give(p, n) {
     for (let i = 0; i < n && p.hand.length < C.maxHand; i++) {
       const c = drawCard();
-      // Dream: 50% chance it looks like a different card (it still works as itself).
-      if (hasStatusFlag(p, "dream") && Math.random() < 0.5) {
-        const other = CARDS.filter((x) => x.id !== c.id);
-        if (other.length) c.disguise = { ...pick(other) };
-      }
-      p.hand.push(c);
+      receive(p, c);
     }
   }
   // Base draw rule: for every card used, draw a new one.
@@ -297,8 +302,9 @@
     sync();
   }
   function gainMP(t, n) { t.mp = Math.min(C.maxMP, t.mp + n); log(`${nm(t)} gains ${n} MP.`); }
-  function gainGold(t, n) { t.gold += n; log(`${nm(t)} gains ${n} gold.`); }
+  function gainGold(t, n) { t.gold = Math.min(C.maxGold ?? 99, t.gold + n); log(`${nm(t)} gains ${n} gold.`); }
   function addStatus(t, s, turns) {
+    if (DISEASES[s]) return infect(t, s); // a disease stage given as a status: use the disease rules
     if (!t.alive || !STATUSES[s]) return;
     t.status[s] = Math.max(t.status[s] || 0, turns);
     fx("status", { target: t.id, icon: STATUSES[s].icon });
@@ -338,8 +344,11 @@
     const atkCards = (opts.cards || state.playing || []).map(strip);
     // Every attack stops on the defender's screen, even when they have
     // nothing to block with: they block or click "Accept" to take the hit.
+    // Holding a Null Ward (neutralize) means any armor might become usable once it strips the element.
+    const canArmor = (c) => c.type === "armor" && (!opts.magic || c.magic);
+    const holdsNull = element !== "none" && def.hand.some((c) => canArmor(c) && c.neutralize);
     const usable = opts.pierce ? [] : def.hand.filter((c) =>
-      c.type === "armor" && (!opts.magic || c.magic) && blocksElement(c.element, element));
+      canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element)));
     // Defensive miracles (from hand or learned) that apply to this attack.
     const guardsAvail = hasStatusFlag(def, "blocksSpells") ? []
       : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts));
@@ -351,7 +360,12 @@
     });
     let picked = [...new Set(Array.isArray(ans?.armor) ? ans.armor : [])];
     if (hasStatusFlag(def, "oneDefense")) picked = picked.slice(0, 1); // Flash: only one card
-    chosen = validArmor(picked.map((u) => usable.find((c) => c.uid === u)).filter(Boolean), element); // in click order
+    const pickedArmorCards = picked.map((u) => usable.find((c) => c.uid === u)).filter(Boolean); // in click order
+    if (element !== "none" && pickedArmorCards.some((c) => c.neutralize)) {
+      log(`⚪ ${nm(def)} strips the attack's element!`);
+      element = "none"; // now any armor blocks it, and a Dark hit loses its instant kill
+    }
+    chosen = validArmor(pickedArmorCards, element);
     const guards = []; let mpLeft = def.mp;
     for (const u of picked) {
       const g = guardsAvail.find((c) => c.uid === u);
@@ -427,7 +441,7 @@
     const c = inHand(p, ans?.card) || p.hand[0];
     const price = priceOf(c);
     removeCard(p, c);
-    t.hand.push(c); // they have to take it
+    receive(t, c); // they have to take it
     p.gold = Math.min(statCap("gold"), p.gold + price);
     log(`🏷️ ${nm(p)} sells ${esc(cardName(c))} to ${nm(t)} for ${price} gold.`);
     charge(t, price, p, "paying the bill");
@@ -458,7 +472,7 @@
     if (p.gold < price || p.hand.length >= C.maxHand || !inHand(t, c.uid)) return log(`🛍️ ${nm(p)} can't afford it. The purchase fails.`);
     p.gold -= price;
     t.gold = Math.min(statCap("gold"), t.gold + price);
-    removeCard(t, c); p.hand.push(c);
+    removeCard(t, c); delete c.disguise; p.hand.push(c); // you saw what you bought
     give(t, 1); // they draw a replacement
     log(`🛍️ ${nm(p)} buys ${esc(cardName(c))} from ${nm(t)} for ${price} gold.`);
     sync();
@@ -482,7 +496,7 @@
   // Hand the card being played over to the target (e.g. BOMBA).
   function passCard(p, t, card) {
     if (!card || !t.alive) return;
-    t.hand.push({ ...card, uid: ++uid });
+    receive(t, { ...card, uid: ++uid });
     log(`🎁 ${nm(p)} hands ${esc(cardName(card))} to ${nm(t)}!`);
     sync();
   }
@@ -571,7 +585,7 @@
   }
 
   const api = {
-    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard,
+    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard, receive,
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
     players: () => state.players,
@@ -610,6 +624,8 @@
       const element = comboElement(card, extras);
       const pierce = all.some((c) => c.pierce);
       for (const t of targets) {
+        // %ATK weapon: each target is hit only with the card's chance (always, with Dark Cloud).
+        if (card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
         const dealt = await attack(p, t, power, element, { pierce, weapon: true });
         const h = card.onHit;
         if (h && dealt > 0 && t.alive && (hasStatusFlag(t, "sureHit") || Math.random() < (h.chance ?? 1))) addStatus(t, h.status, h.turns);
@@ -806,7 +822,18 @@
   function aiDecide(p, req) {
     if (req.kind === "turn") return aiTurnAction(p);
     if (req.kind === "defend") {
-      const usable = p.hand.filter((c) => req.usable.includes(c.uid) && c.type === "armor");
+      let usable = p.hand.filter((c) => req.usable.includes(c.uid) && c.type === "armor");
+      // Null Ward: use it when the element would otherwise get through (or it's a Dark hit).
+      const nul = usable.find((c) => c.neutralize);
+      if (nul && req.element !== "none") {
+        const fits = usable.filter((c) => !c.neutralize && blocksElement(c.element, req.element));
+        const enough = fits.reduce((n, c) => n + armorValue(c), 0) >= req.power;
+        if (req.element === "dark" || !enough) {
+          const rest = aiDefend(p, req.power, "none", usable.filter((c) => !c.neutralize));
+          return { armor: [nul.uid, ...rest.map((c) => c.uid)] };
+        }
+      }
+      usable = usable.filter((c) => !c.neutralize && blocksElement(c.element, req.element));
       const guards = [...p.hand, ...p.miracles].filter((c) => (req.guards || []).includes(c.uid) && p.mp >= (c.mpCost || 0));
       const bounce = guards.find((g) => g.guard.reflect);
       if (bounce && req.power >= 4) return { armor: [bounce.uid] };
@@ -1181,7 +1208,7 @@
       else if (isGuard(card)) {
         if (mpCost([...pickedGuards(), card]) > (self?.mp ?? 0)) return flash(); // not enough MP
         ch.add(card.uid);
-      } else if (canStack([...pickedArmor(), card], ui.defend.req.element)) ch.add(card.uid);
+      } else if (canStack([...pickedArmor(), card], card.neutralize ? "none" : defElement())) ch.add(card.uid);
       else return flash(); // mixed elements can't be stacked against this attack
       return renderGame();
     }
@@ -1237,15 +1264,17 @@
     return [...ui.defend.chosen].map((u) => mine.find((c) => c.uid === u)).filter(Boolean);
   }
   const pickedArmor = () => pickedCards().filter((c) => c.type === "armor");
+  // The attack's element as you'll face it (none, once you've picked a Null Ward).
+  const defElement = () => (pickedArmor().some((c) => c.neutralize) ? "none" : ui.defend.req.element);
   const pickedGuards = () => pickedCards().filter(isGuard);
   function defendSummary() {
     const { req } = ui.defend;
     const guards = pickedGuards();
-    const cards = [...validArmor(pickedArmor(), req.element), ...guards];
+    const cards = [...validArmor(pickedArmor(), defElement()), ...guards];
     if ((cards.some((c) => c.reflect) || guards.some((g) => g.guard.reflect)) && !req.reflected) return { cards, html: "💠 REFLECT!" };
     const b = cards.reduce((s, c) => s + (c.type === "armor" ? armorValue(c) : c.guard.defense || 0), 0);
     const take = Math.max(0, req.power - b);
-    const darkKill = req.weapon && req.element === "dark" && (take > 0 || cards.some((c) => c.element === "dark"));
+    const darkKill = req.weapon && defElement() === "dark" && (take > 0 || cards.some((c) => c.element === "dark"));
     if (darkKill) return { cards, html: cards.length ? `🛡 ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
     return { cards, html: take === 0 ? `🛡 ${b}: FULLY BLOCKED!` : cards.length ? `🛡 ${b}: you take ${take}` : `you take ${take}` };
   }
@@ -1360,7 +1389,11 @@
   function setStartStatus(t) { $("#start-status").textContent = t; }
   function setLobbyStatus(t) { $("#lobby-status").textContent = t; }
   function clearLog() { $("#log").innerHTML = ""; }
+  // Fog: you can't see what others are doing. Log lines that don't involve you are hidden.
+  const fogged = () => { const s = me(); return !!(s && s.alive && hasStatusFlag(s, "blind")); };
   function appendLog(html, cls = "") {
+    const self = me();
+    if (fogged() && cls !== "big" && !String(html).includes(`>${esc(self.name)}</b>`)) html = "🌫️ …";
     const box = $("#log");
     box.appendChild(el("div", "log-line " + (cls || ""), html));
     box.scrollTop = box.scrollHeight;
@@ -1420,7 +1453,7 @@
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
     const elHtml = ce !== "none" ? elChip(ce) : ""; // no element = colourless, no badge
     let stat = "";
-    if (c.type === "weapon") stat = `⚔ ${c.power}`;
+    if (c.type === "weapon") stat = `⚔ ${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP`;
     if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
@@ -1440,7 +1473,7 @@
     const g = p.guardian && (window.GUARDIANS || {})[p.guardian];
     if (!g) return "";
     const tip = (g.moves || []).map((m) => m.name + (m.attack ? ` (ATK ${m.attack}${m.hit != null ? `, ${Math.round(m.hit * 100)}%` : ""})` : "")).join(" · ");
-    return `<div class="prow guardian-row" title="${esc(tip)}">${g.icon} ${esc(g.name)}</div>`;
+    return `<div class="prow guardian-row" data-tip="${esc(tip)}">${g.icon} ${esc(g.name)}</div>`;
   }
 
   function renderPlayers(self) {
@@ -1463,24 +1496,26 @@
       // Hover a status or disease icon for a short explanation.
       const tip = (info, k, extra = "") => `${info?.label || k}${info?.desc ? ": " + info.desc : ""}${extra}`;
       const statuses = Object.entries(p.status).map(([k, t]) =>
-          `<span class="st" title="${esc(tip(STATUSES[k], k, ` (${t} turn${t === 1 ? "" : "s"} left)`))}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ")
-        + (dz ? ` <span class="st" title="${esc(tip(dz, p.disease, " (disease: may get worse on its own)"))}">${dz.icon}</span>` : "");
+          `<span class="st" data-tip="${esc(tip(STATUSES[k], k, ` (${t} turn${t === 1 ? "" : "s"} left)`))}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ")
+        + (dz ? ` <span class="st" data-tip="${esc(tip(dz, p.disease, " (disease: may get worse on its own)"))}">${dz.icon}</span>` : "");
       // Fog: you can't see what's happening to anyone else.
       if (self && p.id !== self.id && hasStatusFlag(self, "blind") && self.alive) {
         d.innerHTML = `
         <div class="ptitle" style="background:${p.color}"><span>${esc(p.name)}${p.kind === "ai" ? " 🤖" : ""}</span>
           ${p.team != null ? `<span class="team">T${p.team}</span>` : ""}</div>
-        <div class="bar hp fogged"><div style="width:0"></div><span>HP ??</span></div>
-        <div class="bar mp fogged"><div style="width:0"></div><span>MP ??</span></div>
+        <div class="pstats"><span class="st-hp">❤️ ??</span><span class="st-mp">🔷 ??</span><span class="st-gold">💰 ??</span></div>
         <div class="prow">🌫️ ???</div>`;
         continue;
       }
       d.innerHTML = `
         <div class="ptitle" style="background:${p.color}"><span>${esc(p.name)}${p.id === net.myId ? " (you)" : ""}${p.kind === "ai" ? " 🤖" : ""}</span>
           ${p.team != null ? `<span class="team">T${p.team}</span>` : ""}</div>
-        <div class="bar hp"><div style="width:${Math.min(100, (p.hp / C.startHP) * 100)}%"></div><span>HP ${p.hp}</span></div>
-        <div class="bar mp"><div style="width:${Math.min(100, (p.mp / C.maxMP) * 100)}%"></div><span>MP ${p.mp}</span></div>
-        <div class="prow">💰 ${p.gold} &nbsp; <span title="Learned miracles">✨ ${p.miracleCount ?? 0}</span> &nbsp; ${statuses}</div>
+        <div class="pstats">
+          <span class="st-hp" data-tip="HP (max ${C.maxHP})">❤️ ${p.hp}</span>
+          <span class="st-mp" data-tip="MP (max ${C.maxMP})">🔷 ${p.mp}</span>
+          <span class="st-gold" data-tip="Gold (max ${C.maxGold ?? 99})">💰 ${p.gold}</span>
+        </div>
+        <div class="prow"><span data-tip="Learned miracles">✨ ${p.miracleCount ?? 0}</span> &nbsp; ${statuses}</div>
         ${guardianRow(p)}`;
     }
   }
@@ -1594,6 +1629,11 @@
         }
         R.append(slots);
       };
+    } else if (lastPlay && fogged() && lastPlay.player !== net.myId && !(lastPlay.targets || []).includes(net.myId)) {
+      // Fog: someone else is doing something, but you can't see what.
+      lKey = rKey = `fog:${lastPlay.seq}`;
+      lBuild = () => L.append(el("div", "stage-empty", "🌫️ ???"));
+      rBuild = () => R.append(el("div", "stage-empty", "🌫️ ???"));
     } else if (lastPlay) {
       // Last card played: attacker's cards on their side, blocks on the other.
       const who = viewPlayer(lastPlay.player);
@@ -1661,7 +1701,7 @@
         if (!ui.defend.req.usable.includes(c.uid)) return false;
         if (ui.defend.chosen.has(c.uid)) return true;
         if (ui.defend.req.oneDefense && ui.defend.chosen.size >= 1) return false; // Flash
-        return isGuard(c) ? mpCost([...pickedGuards(), c]) <= (self?.mp ?? 0) : canStack([...pickedArmor(), c], ui.defend.req.element);
+        return isGuard(c) ? mpCost([...pickedGuards(), c]) <= (self?.mp ?? 0) : canStack([...pickedArmor(), c], c.neutralize ? "none" : defElement());
       }
       if (!active) return false;
       if (ui.mode === "discard") return !learned && canDiscard(c);
@@ -1798,7 +1838,7 @@
         <li><b>Elements</b>: attack miracles follow the normal element rules and can be bounced back by 💠 armor.</li>
       </ul>
       <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
-      Damage = attack − total defense. Only ✦ armor blocks spells. 💠 armor sends the attack right back!
+      Damage = attack − total defense. Only ✦ armor blocks miracles. 💠 armor sends the attack right back!
       <h3>Guardians</h3>Some cards summon a guardian that attaches to u (shown on ur panel). One per player: a new one replaces the old.
       After each enemy turn it has a ${Math.round((C.guardianActChance ?? 0.25) * 100)}% chance to act on its own with a random move. It never attacks ur team.
       Every time u take damage it has a ${Math.round((C.guardianLeaveChance ?? 0.1) * 100)}% chance to leave. It has no HP and can't take hits for u.
@@ -1823,7 +1863,7 @@
         <li>${elChip("wood")} attack: ${elChip("earth")} or ${elChip("light")} armor</li>
         <li>${elChip("earth")} attack: ${elChip("wood")} or ${elChip("light")} armor</li>
         <li>${elChip("light")} attack: ${elChip("light")} armor only</li>
-        <li>${elChip("dark")} attack: any armor, but if even 1 damage gets through, ur HP drops to 0! ${elChip("dark")} armor can't stop that.</li>
+        <li>${elChip("dark")} attack: any armor, but if even 1 damage gets through, ur HP drops to 0!</li>
       </ul>
       <b>Combos:</b> same elements stay. ${elChip("light")} + ${elChip("fire")}/${elChip("water")}/${elChip("wood")}/${elChip("earth")} becomes that element. Any other mix (incl. ${elChip("dark")} + anything) has no element.<br>
       <b>Stacking armor:</b> mixed elements count as no element; ${elChip("light")} fits with any.`));
@@ -1831,16 +1871,65 @@
     b.append(ok);
   }
 
+  // Hover text for a card in the Card List: its price, plus what any
+  // status / disease it causes or cures does, and what blocks its element.
+  function cardTip(c) {
+    if (c.hit != null) var hitLine = `${Math.round(c.hit * 100)}% chance to hit each target (always, on a target with Dark Cloud).`;
+    const lines = [`Price: ${priceOf(c)} gold` + (isMiracle(c) ? " (unlearned miracles trade at 0)" : "")];
+    const seen = new Set();
+    const explain = (info, key) => {
+      if (!info || seen.has(key)) return;
+      seen.add(key);
+      lines.push(`${info.icon || ""} ${info.label}: ${info.desc || ""}`.trim());
+    };
+    if (c.onHit?.status) explain(STATUSES[c.onHit.status] || DISEASES[c.onHit.status], c.onHit.status);
+    for (const e of c.effects || []) {
+      if (e.kind === "status") explain(STATUSES[e.status] || DISEASES[e.status], e.status);
+      if (e.kind === "disease") explain(DISEASES[e.stage || "cold"], e.stage || "cold");
+      if (e.kind === "cleanse" && e.status && STATUSES[e.status]) explain(STATUSES[e.status], e.status);
+      if (e.kind === "cleanse" && !e.status) lines.push("Cleanse: removes all statuses and diseases.");
+      if (e.chance != null) lines.push(`${Math.round(e.chance * 100)}% chance to land (always, on a target with Dark Cloud).`);
+    }
+    if (hitLine) lines.push(hitLine);
+    const ce = cardElement(c);
+    if (c.type === "weapon" && ce !== "none") lines.push(`${ELEMENTS[ce]?.label}: ${blockHint(ce, true)}`);
+    if (c.type === "armor" && c.magic) lines.push("✦ Also blocks miracles.");
+    return lines.join("\n");
+  }
+
+  // Hover tooltip: any element with data-tip shows its text in a box that
+  // appears instantly and follows the mouse.
+  const tipBox = el("div", "hidden"); tipBox.id = "tip"; document.body.appendChild(tipBox);
+  document.addEventListener("mouseover", (e) => {
+    const t = e.target instanceof Element && e.target.closest("[data-tip]");
+    if (!t) return tipBox.classList.add("hidden");
+    tipBox.textContent = t.dataset.tip;
+    tipBox.classList.remove("hidden");
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (tipBox.classList.contains("hidden")) return;
+    const w = tipBox.offsetWidth, h = tipBox.offsetHeight;
+    tipBox.style.left = Math.min(e.clientX + 14, window.innerWidth - w - 6) + "px";
+    tipBox.style.top = (e.clientY + 18 + h > window.innerHeight ? e.clientY - h - 10 : e.clientY + 18) + "px";
+  });
+  document.addEventListener("mouseout", (e) => {
+    if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest("[data-tip]"))) tipBox.classList.add("hidden");
+  });
+
   function showCardList() {
     const b = openInfo(`Card List (${CARDS.length} cards)`);
     const tabs = el("div", "tabs");
     const list = el("div", "card-list");
     const draw = (type) => {
       list.innerHTML = "";
-      for (const c of CARDS.filter((c) => !type || c.type === type)) list.append(cardEl(c, true));
+      for (const c of CARDS.filter((c) => !type || c.type === type)) {
+        const ce = cardEl(c, true);
+        ce.dataset.tip = cardTip(c); // hover: price + affliction info
+        list.append(ce);
+      }
       [...tabs.children].forEach((t) => t.classList.toggle("on", t.dataset.type === (type || "")));
     };
-    for (const [label, type] of [["All", ""], ["Weapons", "weapon"], ["Armor", "armor"], ["Spells", "spell"], ["Items", "item"]]) {
+    for (const [label, type] of [["All", ""], ["Weapons", "weapon"], ["Armor", "armor"], ["Miracles", "spell"], ["Items", "item"]]) {
       const t = el("button", "btn small", label); t.dataset.type = type;
       t.onclick = () => draw(type);
       tabs.append(t);

@@ -249,7 +249,6 @@
       + T(50, 46, 0, 1.15, `<path d="M-14-18Q0-24 14-18Q22 4 30 18Q10 10 0 22Q-10 10-30 18Q-22 4-14-18Z" fill="#6366f1" ${ink}/><path d="M-6-18Q0-8 6-18" stroke="#c7d2fe" stroke-width="1.4" fill="none"/>`),
     rune: (s) => BG.void(s) + T(50, 40, 0, 1.25, O.rune("#c4b5fd")) + glow(50, 40, 12, "#8b5cf6", 0.5),
     mirror: (s) => BG.dawn(s) + T(50, 40, 0, 1.3, O.mirror(`<rect x="-15" y="-20" width="30" height="40" fill="#0b0423"/>${stars(s, 14, "#fff", 80).replace(/cx="([\d.]+)"/g, (m, x) => `cx="${(x * 0.3 - 15).toFixed(1)}"`).replace(/cy="([\d.]+)"/g, (m, y) => `cy="${(y * 0.5 - 20).toFixed(1)}"`)}<circle cx="3" cy="-6" r="5" fill="#f8f1d8"/>`)),
-    veil: (s) => BG.void(s) + T(50, 46, 0, 1.25, O.hood("#120821", "#c084fc")) + glow(50, 40, 20, "#581c87", 0.3),
 
     // Spells
     firebolt: (s) => sky("#0b0414", "#3b0a0a", "#7c2d12") + stars(s, 20) + `<path d="M8 10Q40 30 62 50" stroke="#fb923c" stroke-width="6" opacity=".35" filter="url(#rb-soft)" fill="none"/>`
@@ -316,6 +315,88 @@
          <path d="M74 40Q58 66 22 60" fill="none" stroke="#f0abfc" stroke-width="2.2" opacity=".9" filter="url(#rb-glow)"/>
          <path d="M26 55L18 60L27 64" fill="none" stroke="#f0abfc" stroke-width="2.2" stroke-linejoin="round"/>`
       + glow(20, 60, 7, "#f0abfc", 0.8) + disc(20, 60, 3.2, "#fdf4ff"),
+
+    // ---- filler weapons ----
+    stick: (s) => BG.grove(s) + `<path d="M34 74L62 12" stroke="#7c4a1f" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M36 70L60 16" stroke="#a16a3a" stroke-width="1" opacity=".7"/><path d="M50 42L58 38" stroke="#7c4a1f" stroke-width="1.6"/>`
+      + T(58, 38, 20, 0.5, O.sprout()),
+    shortsword: (s) => BG.dune(s) + glow(70, 18, 10, "#fde68a", 0.6) + T(46, 46, -30, 0.95, O.sword("#e5e7eb", "#92400e")),
+    spikedclub: (s) => BG.storm(s) + T(50, 46, 18, 1.15, club("#57534e", "#d6d3d1"))
+      + `<g fill="#d6d3d1" ${ink}>${[[-9, -12], [9, -13], [-6, -22], [6, -21], [0, -28]].map(([x, y]) => `<path d="M${50 + x} ${46 + y}l2 -4l2 4z" transform="rotate(18 50 46)"/>`).join("")}</g>`,
+    longsword: (s) => BG.dawn(s) + T(50, 50, 0, 1.4, O.sword("#f1f5f9", "#1d4ed8")) + glow(50, 14, 6, "#fff", 0.5),
+    greatsword: (s) => BG.void(s) + stars(s, 12, "#cbd5e1", 60) + T(52, 50, 40, 1.65, O.sword("#cbd5e1", "#475569")),
+    warhammer: (s) => BG.forge(s) + T(50, 44, -25, 1.3, O.maul())
+      + `<g stroke="#fbbf24" stroke-width=".9" stroke-linecap="round"><path d="M30 60L22 56"/><path d="M32 64L24 68"/><path d="M34 58L30 50"/></g>`,
+    cleaver: (s) => BG.ember(s) + T(48, 46, 15, 1.5, O.axe()) + glow(30, 30, 8, "#fca5a5", 0.4),
+    coralknife: (s) => BG.ice(s) + T(50, 46, 25, 1, O.sword("#fb7185", "#0e7490"))
+      + `<g fill="#fda4af" opacity=".7"><circle cx="26" cy="64" r="2"/><circle cx="74" cy="60" r="1.5"/><circle cx="68" cy="22" r="1.2"/></g>`,
+    trident: (s) => BG.abyss(s) + T(50, 44, -12, 1.1, `
+        <path d="M0 34V-16" stroke="#94a3b8" stroke-width="2.4"/>
+        <path d="M-9-14V-26L-7-22M9-14V-26L7-22M0-16V-32" stroke="#e0f2fe" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <path d="M-9-14H9" stroke="#e0f2fe" stroke-width="2.2"/>`)
+      + `<path d="M8 66Q24 58 40 66T72 66T100 64" stroke="#a5f3fc" stroke-width="1.2" fill="none" opacity=".6"/>`,
+    thornspear: (s) => BG.grove(s) + T(48, 44, 28, 1.15, O.spear("#86efac"))
+      + `<path d="M34 64Q42 52 40 44Q38 38 46 32" stroke="#166534" stroke-width="1.4" fill="none"/>
+         <g fill="#166534"><path d="M38 50l-3 -2l1 3z"/><path d="M42 40l3 -2l-1 3z"/></g>`,
+    granitefist: (s) => BG.dune(s) + `<path d="M0 66H100V80H0Z" fill="#3a2a1a" opacity=".6"/>`
+      + T(50, 44, -10, 1.15, O.hand("#78716c"))
+      + `<g stroke="#44403c" stroke-width=".7" fill="none"><path d="M44 36L48 42L45 48"/><path d="M54 30L56 38"/></g>`,
+    glowstaff: (s) => BG.dawn(s) + `<path d="M40 76L56 22" stroke="#a16207" stroke-width="2.6" stroke-linecap="round"/>`
+      + glow(57, 18, 12, "#fde047", 0.9) + disc(57, 18, 5, "#fffbeb") + rays(57, 18, 12, 16, "#fef9c3", 0.35),
+
+    // ---- filler armor ----
+    cap: (s) => BG.market(s) + T(50, 46, 0, 1.2, `
+        <path d="M-16 6Q-16-14 0-16Q16-14 16 6Z" fill="#a8763e" ${ink}/>
+        <path d="M-16 6H20Q22 9 16 10H-16Z" fill="#7c5225" ${ink}/>
+        <path d="M-8-8Q0-12 8-8M-12 0Q0-4 12 0" stroke="#5c3a17" stroke-width=".8" fill="none"/>`),
+    chainshirt: (s) => BG.crypt(s) + T(50, 42, 0, 1.15, O.vest("#71717a"))
+      + `<g fill="none" stroke="#d4d4d8" stroke-width=".5" opacity=".7">${[0, 1, 2, 3].map((r) => [0, 1, 2, 3, 4].map((c) => `<circle cx="${40 + c * 5 + (r % 2) * 2.5}" cy="${34 + r * 5}" r="1.6"/>`).join("")).join("")}</g>`,
+    helm: (s) => BG.storm(s) + T(50, 44, 0, 1.25, `
+        <path d="M-14 12V-2Q-14-18 0-19Q14-18 14-2V12L8 14V2H-8V14Z" fill="#94a3b8" ${ink}/>
+        <path d="M-8 2H8V6H-8Z" fill="#1e293b"/>
+        <path d="M0-19V-2" stroke="#e2e8f0" stroke-width="1.2" opacity=".7"/>`),
+    knightshield: (s) => BG.dawn(s) + T(50, 42, 0, 1.2, O.kite("#7f1d1d", "#fde68a")),
+    fortress: (s) => BG.forge(s) + glow(50, 40, 22, "#f59e0b", 0.3) + T(50, 42, 0, 1.4, O.plate()),
+    coralshield: (s) => BG.abyss(s) + T(50, 42, 0, 1.2, O.roundShield("#0e7490", "#164e63"))
+      + `<g fill="#fb7185" opacity=".85"><circle cx="46" cy="38" r="2"/><circle cx="54" cy="44" r="1.6"/><circle cx="50" cy="48" r="1.3"/></g>`,
+    emberguard: (s) => BG.ember(s) + T(50, 42, 0, 1.2, O.kite("#9a3412", "#fdba74")) + T(50, 30, 0, 0.45, O.flame()),
+    oakshield: (s) => BG.grove(s) + T(50, 42, 0, 1.2, O.roundShield("#78350f", "#365314"))
+      + `<g fill="none" stroke="#a16207" stroke-width=".7" opacity=".8"><circle cx="50" cy="42" r="4"/><circle cx="50" cy="42" r="8"/></g>` + T(62, 30, 20, 0.5, O.sprout()),
+    stonebulwark: (s) => BG.dune(s) + T(50, 42, 0, 1.2, O.kite("#57534e", "#d6d3d1"))
+      + `<g stroke="#292524" stroke-width=".7" fill="none"><path d="M44 30L48 38L45 44"/><path d="M56 34L53 42"/></g>`,
+    haloward: (s) => BG.void(s) + glow(50, 40, 22, "#fde047", 0.5)
+      + `<ellipse cx="50" cy="40" rx="18" ry="18" fill="none" stroke="#fef08a" stroke-width="3" filter="url(#rb-glow)"/>
+         <ellipse cx="50" cy="40" rx="12" ry="12" fill="#fef9c3" fill-opacity=".15" stroke="#fde047" stroke-width="1"/>` + rays(50, 40, 14, 30, "#fef9c3", 0.18),
+
+    // Null Ward: a clear prism drinking in coloured streams and letting out plain white light.
+    nullward: (s) => sky("#0d0d12", "#26262e", "#3f3f4a") + stars(s, 10, "#e4e4e7", 50)
+      + `<g stroke-width="2.2" stroke-linecap="round" fill="none" opacity=".85">
+           <path d="M4 22L40 36" stroke="#ef4444"/><path d="M4 32L40 38" stroke="#3b82f6"/>
+           <path d="M4 44L40 40" stroke="#f59e0b"/><path d="M4 56L40 42" stroke="#a855f7"/></g>
+         <path d="M40 22L62 40L40 58Z" fill="#e4e4e7" fill-opacity=".25" stroke="#f4f4f5" stroke-width="1" ${ink}/>
+         <path d="M44 30L56 40" stroke="#fff" stroke-width=".8" opacity=".7"/>
+         <path d="M62 40L98 36M62 40L98 44" stroke="#fafafa" stroke-width="3" opacity=".9" filter="url(#rb-glow)"/>`
+      + glow(62, 40, 8, "#ffffff", 0.6),
+
+    // ---- HP / MP restoratives ----
+    bandage: (s) => BG.market(s) + T(48, 44, -15, 1.2, `
+        <rect x="-14" y="-7" width="22" height="14" rx="7" fill="#f5f0e6" ${ink}/>
+        <path d="M8-7H18V7H8" fill="#ece4d4" ${ink}/>
+        <path d="M-8-7V7M-2-7V7M4-7V7" stroke="#d6cdb9" stroke-width=".7"/>
+        <path d="M-3-3H1V-7H5V-3H9" fill="none"/>`)
+      + T(70, 28, 0, 0.5, `<path d="M-4-10H4V-4H10V4H4V10H-4V4H-10V-4H-4Z" fill="#ef4444" ${ink}/>`),
+    tonic: (s) => BG.grove(s) + T(50, 46, 0, 1.2, O.flask("#22c55e"))
+      + T(30, 30, -20, 0.55, O.sprout()) + T(72, 32, 15, 0.45, O.sprout()) + glow(50, 54, 9, "#86efac", 0.45),
+    draught: (s) => sky("#1c0508", "#5c1220", "#a8323e") + glow(50, 42, 20, "#fda4af", 0.45)
+      + T(50, 46, 0, 1.55, O.flask("#e11d48")) + T(50, 18, 0, 0.35, O.heart("#fecdd3")),
+    manadrop: (s) => BG.ice(s) + T(50, 42, 0, 1.15, O.drop("#38bdf8")) + glow(50, 44, 8, "#bae6fd", 0.5),
+    manavial: (s) => BG.abyss(s) + T(50, 44, 12, 1.1, `
+        <rect x="-5" y="-18" width="10" height="34" rx="4" fill="#e0f2fe" fill-opacity=".35" ${ink}/>
+        <rect x="-4" y="-4" width="8" height="19" rx="3" fill="#2563eb"/>
+        <rect x="-6" y="-22" width="12" height="5" rx="1" fill="#78350f" ${ink}/>
+        <path d="M-2-14V10" stroke="#fff" stroke-width="1" opacity=".6"/>`) + glow(52, 48, 9, "#60a5fa", 0.5),
+    manaflask: (s) => BG.void(s) + stars(s, 18, "#bfdbfe", 70) + glow(50, 44, 22, "#3b82f6", 0.5)
+      + T(50, 46, 0, 1.55, O.flask("#1d4ed8")) + rays(50, 50, 10, 26, "#93c5fd", 0.18),
 
     // BOMBA: a round black bomb with a fizzing fuse.
     bomba: (s) => sky("#1a0b02", "#5a2a0a", "#c2581a") + glow(66, 16, 12, "#fde047", 0.6)

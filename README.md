@@ -26,13 +26,13 @@ If a friend can't connect, it's usually a strict network such as some school, wo
   - **🙏 Pray** (the first card in your hand): draw 1 card. Only allowed when you have no way to attack.
   - **Discard** (the dark grey slot at the end of your hand): throw away any cards you choose except weapons, with nothing in return. Once the Apocalypse begins it becomes **Sacrifice**: you draw as many new cards as you throw away, and each has a 25% chance to be a demon.
 - Miracles (spell cards, shown as `<Name>`) cost MP. Casting one learns it: it moves to your Miracles panel and can be cast again on any later turn if you have the MP. You can know 6; learning a 7th forgets the oldest. Every cast gives you a card unless your hand is at 18. Learned miracles can't be stolen, and unlearned ones cost 0 gold at the merchant. Attacks, heals and weapon boosts (`boost: N`, added to a weapon combo) are cast on your turn; defensive ones (`guard`) when you're attacked.
-- When you're attacked, pick armor cards to block. Damage = attack − total defense. Only armor marked ✦ can block spells. 💠 armor sends the attack back at the attacker.
-- Elements: only armor that can block the attack's element counts. None: any armor. Fire: Water or Light. Water: Fire or Light. Wood: Earth or Light. Earth: Wood or Light. Light: Light only. Dark: any armor, but if even 1 damage gets through (from a weapon) the target's HP drops to 0, and Dark armor can't stop that.
+- When you're attacked, pick armor cards to block. Damage = attack − total defense. Only armor marked ✦ can block miracles. 💠 armor sends the attack back at the attacker.
+- Elements: only armor that can block the attack's element counts. None: any armor. Fire: Water or Light. Water: Fire or Light. Wood: Earth or Light. Earth: Wood or Light. Light: Light only. Dark: any armor, but if even 1 damage gets through (from a weapon) the target's HP drops to 0.
 - Combining "+" weapons: the same element is kept; Light + Fire/Water/Wood/Earth becomes that element; any other mix (including Dark + anything) has no element. Stacked armor of mixed elements counts as no element, but Light fits with any.
 - Sometimes a merchant shows up and sells cards for gold. When you knock a player out, you take their gold.
 - Status effects: ☠️ Poison, 💚 Regen, 🕯️ Cursed (no miracles), 🌫️ Fog (you can't see other players, and cards you use on an enemy hit a random player), ⚡ Flash (only one card when defending), 💤 Dream (cards you're given may look like other cards), ☁️ Dark Cloud (chance-based attacks on you always hit).
 - Diseases: one disease with four stages, 🤧 Cold (1 damage per turn) → 🤒 Fever (2) → 😈 Hell (5) → 😇 Heaven (heals 5), and worsening Heaven drops HP to 0. Each turn it has a 5% chance to worsen, and catching another disease while sick worsens it. Cards give one with `{ kind: "disease", stage: "cold" }` and cure it with `{ kind: "cleanse", status: "disease" }`.
-- Any effect can have `chance: 0..1` to make it a %ATK effect.
+- Any effect can have `chance: 0..1` to make it a %ATK effect, and a weapon can have `hit: 0..1` (each target is hit only with that chance). Dark Cloud makes both certain. A weapon's `onHit` status can also be a disease stage (e.g. `"cold"`).
 - Guardians: summoned by a card (`{ kind: "summon", guardian: "id" }` or `"random"`), one per player and unique. After each enemy turn a guardian has a 25% chance to act with a random move (30/25/20/15/10% for its 1st–5th move); each time its owner takes damage it has a 10% chance to leave; it's gone for good if its owner is eliminated. Guardians are defined in `GUARDIANS` in `cards.js` (see the comments there for every move option).
 
 ## Adding a card
@@ -45,10 +45,10 @@ Open `cards.js`, copy a line in the `CARDS` list, give it a new `id`, change the
 // An add-on you can stack onto other weapons
 { id: "spikes", name: "Spikes", type: "weapon", power: 2, element: "none", addon: true, weight: 6, price: 3 },
 
-// Armor that blocks spells too
+// Armor that blocks miracles too
 { id: "aegis", name: "Aegis", type: "armor", defense: 7, element: "light", magic: true, weight: 2, price: 12 },
 
-// A spell with several effects
+// A miracle with several effects (type "spell" in the code)
 { id: "storm", name: "Storm Call", type: "spell", mpCost: 5, target: "all_enemies", weight: 3, price: 10,
   effects: [{ kind: "damage", amount: 6, element: "wood" }, { kind: "status", status: "fog", turns: 1 }] },
 
