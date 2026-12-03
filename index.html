@@ -128,6 +128,11 @@
   <div id="footer">
     Sketch v1.0 · made with Notepad &amp; love · Best viewed at 1024x768 ·
     <a href="#" id="nav-top">back 2 top ^</a>
+    <span id="volume-box">
+      <span id="volume-icon">🔊</span> Sound
+      <input id="volume" type="range" min="0" max="100" step="5" value="50" aria-label="Sound effects volume">
+      <span id="volume-pct">50%</span>
+    </span>
   </div>
 </div>
 
@@ -136,7 +141,7 @@
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-  ["cards.js", "art.js", "game.js"].forEach(function (f) {
+  ["cards.js", "art.js", "sfx.js", "game.js"].forEach(function (f) {
     document.write('<script src="' + f + '?v=' + RB_V + '"><\/script>');
   });
 </script>
