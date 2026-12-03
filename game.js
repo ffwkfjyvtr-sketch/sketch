@@ -910,7 +910,7 @@
     d.innerHTML = `
       <div class="chead"><span>${esc(c.type)}</span><span>${esc(elLabel)}</span></div>
       <div class="cname">${esc(c.name)}</div>
-      <div class="cart">${esc(cardArt(c))}</div>
+      <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
       ${stat ? `<div class="cstat">${stat}</div>` : ""}
       <div class="cdesc">${effects}</div>
       <div class="ctgt">${tgt}</div>`;

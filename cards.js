@@ -163,7 +163,7 @@ window.CARDS = [
   { id: "gloves",    name: "Thief's Gloves", type: "item", target: "enemy", weight: 4,  price: 4,
     effects: [{ kind: "steal_gold", amount: 8 }] },
   { id: "hook",      name: "Grapple Hook",   type: "item", target: "enemy", weight: 3,  price: 6,
-    effects: [{ kind: "steal_card", amount: 1 }], desc: "Steal a random card." },
+    effects: [{ kind: "steal_card", amount: 1 }], desc: "Grab it at random!" },
   { id: "scroll",    name: "Scroll of Insight", type: "item", target: "self", weight: 5, price: 5,
     effects: [{ kind: "draw", amount: 3 }] },
   { id: "antidote",  name: "Antidote",       type: "item", target: "self",  weight: 5,  price: 3,

@@ -54,6 +54,9 @@ Open `cards.js`, copy a line in the `CARDS` list, give it a new `id`, change the
 - `target` can be `"enemy"`, `"self"`, `"all_enemies"`, `"any"` or `"all"`.
 - Effect kinds: `damage`, `drain`, `heal`, `mp`, `gold`, `draw`, `status`, `cleanse`, `steal_gold`, `steal_card`.
 
+## Card artwork
+Each card's painting is drawn in `art.js`. Every card has its own scene, listed under its `id` in the `S` table. A new card without a scene automatically gets a painting based on its type and element, so it never looks empty. To give it custom art, copy a nearby scene in `art.js`, change the key to your card's `id`, and mix the backgrounds (`BG.ember`, `BG.void`, …) and objects (`O.sword()`, `O.flask()`, `O.moon()`, …). To show the card's emoji instead, set `artStyle: "emoji"` on the card.
+
 ## Adding a new effect or status
 - **Effect**: add a function to `EFFECTS` in `cards.js`, for example `shuffle: (api, user, target, e) => { ... }`. Then use `{ kind: "shuffle" }` in a card. These helpers are available: `api.attack`, `api.dealDamage`, `api.heal`, `api.gainMP`, `api.gainGold`, `api.addStatus`, `api.cleanse`, `api.draw`, `api.log`, `api.players()`.
 - **Status**: add an entry to `STATUSES`. It can use `onTurnStart(player, api)`, `skipTurn`, `blocksSpells` or `misdirect`.
