@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>~*~ Relic Brawl ~*~ The Online Card Battle!!</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="page">
+
+  <!-- ===== BANNER ===== -->
+  <div id="banner">
+    <div id="logo">RELIC BRAWL</div>
+    <div id="tagline">~ the ultimate online card battle ~ <span class="new">NEW!</span></div>
+    <span id="room-badge"></span>
+  </div>
+
+  <!-- ===== NAV ===== -->
+  <div id="navbar">
+    <a href="#" id="nav-home">» Home</a> |
+    <a href="#" id="nav-rules">» How 2 Play</a> |
+    <a href="#" id="nav-cards">» Card List</a>
+  </div>
+  <marquee id="ticker" scrollamount="4">*** Welcome 2 Relic Brawl!!! *** Grab ur friends and battle online!! *** Team battles now supported!! *** Watch out for the Mirror Charm hehe *** Add ur own cards in cards.js ***</marquee>
+
+  <div id="content">
+
+    <!-- ===== START ===== -->
+    <section id="start-screen" class="screen">
+      <table class="layout"><tr>
+        <td class="sidebar">
+          <div class="box">
+            <div class="box-title">:: Updates ::</div>
+            <div class="box-body small">
+              <b>Online play!</b><br>Host a room &amp; send the code 2 ur friends.<br><br>
+              <b>Teams!</b><br>Pick Solo or Team 1-4 in the lobby.<br><br>
+              <b>Combos!</b><br>Stack add-on weapons for MORE damage!!
+            </div>
+          </div>
+          <div class="box">
+            <div class="box-title">:: Counter ::</div>
+            <div class="box-body small center-text">
+              Brawls played on this computer:<br>
+              <span id="hit-counter" class="counter">000000</span>
+            </div>
+          </div>
+        </td>
+        <td class="main-col">
+          <div class="box">
+            <div class="box-title">:: Enter the Arena ::</div>
+            <div class="box-body">
+              <table class="form">
+                <tr><td>Your name:</td><td><input id="name-input" maxlength="16" placeholder="Name"></td></tr>
+                <tr><td></td><td><button id="host-btn" class="btn big">Host a game</button></td></tr>
+                <tr><td colspan="2"><hr></td></tr>
+                <tr><td>Room code:</td><td><input id="code-input" maxlength="5" placeholder="ABCDE" class="code"></td></tr>
+                <tr><td></td><td><button id="join-btn" class="btn">Join game</button></td></tr>
+              </table>
+              <div id="start-status" class="status"></div>
+            </div>
+          </div>
+        </td>
+      </tr></table>
+    </section>
+
+    <!-- ===== LOBBY ===== -->
+    <section id="lobby-screen" class="screen hidden">
+      <div class="box lobby-box">
+        <div class="box-title">:: Lobby ::</div>
+        <div class="box-body">
+          <div class="room-line">Room code: <span id="room-code" class="code big-code">…</span>
+            <button id="copy-code" class="btn small">Copy</button></div>
+          <div class="small">Tell ur friends 2 enter this code &amp; press Join!</div>
+          <table id="lobby-table">
+            <thead><tr><th></th><th>Player</th><th>Type</th><th>Team</th><th></th></tr></thead>
+            <tbody id="lobby-list"></tbody>
+          </table>
+          <div id="lobby-host-controls">
+            <button id="add-bot" class="btn">+ Add bot</button>
+            <button id="start-btn" class="btn big">START BRAWL!!</button>
+          </div>
+          <div id="lobby-wait" class="small hidden"><span class="blink">Waiting 4 the host 2 start...</span></div>
+          <div id="lobby-status" class="status"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== GAME ===== -->
+    <section id="game-screen" class="screen hidden">
+      <table class="layout"><tr>
+        <td class="main-col">
+          <div id="players"></div>
+          <div id="stage" class="box">
+            <div class="box-title">:: Battlefield ::</div>
+            <div id="stage-body" class="box-body"></div>
+          </div>
+          <div id="hint"></div>
+          <div class="box">
+            <div class="box-title">:: Your Hand :: <span id="controls"></span></div>
+            <div id="hand" class="box-body hand"></div>
+          </div>
+        </td>
+        <td class="sidebar log-col">
+          <div class="box">
+            <div class="box-title">:: Battle Log ::</div>
+            <div id="log" class="box-body"></div>
+          </div>
+        </td>
+      </tr></table>
+    </section>
+  </div>
+
+  <div id="footer">
+    Relic Brawl v1.0 · made with Notepad &amp; love · Best viewed at 1024x768 ·
+    <a href="#" id="nav-top">back 2 top ^</a>
+  </div>
+</div>
+
+<div id="modal" class="hidden"><div id="modal-box"></div></div>
+<div id="info-modal" class="hidden"><div id="info-box"></div></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="cards.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

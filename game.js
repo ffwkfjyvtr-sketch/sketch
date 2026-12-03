@@ -1,0 +1,1112 @@
+// =====================================================================
+//  RELIC BRAWL — ENGINE + ONLINE PLAY
+//  The host's browser runs the game. Friends connect peer-to-peer with a
+//  room code; they send their choices and receive the game state.
+//  Content lives in cards.js.
+// =====================================================================
+(() => {
+  const C = window.GAME_CONFIG;
+  const CARDS = window.CARDS;
+  const ELEMENTS = window.ELEMENTS;
+  const STATUSES = window.STATUSES;
+  const EFFECTS = window.EFFECTS;
+
+  const ROOM_PREFIX = "relicbrawl-v1-";
+  const MAX_PLAYERS = 8;
+  const COLORS = ["#7dd3fc", "#fca5a5", "#86efac", "#fcd34d", "#c4b5fd", "#f9a8d4", "#fdba74", "#5eead4"];
+  const BOT_NAMES = C.players.filter((p) => !p.human).map((p) => p.name).concat(["Vex", "Mira", "Tok", "Ash", "Juno", "Kael"]);
+
+  const $ = (s) => document.querySelector(s);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const cleanName = (n) => String(n || "").replace(/[<>&"'`]/g, "").trim().slice(0, 16);
+  const TYPE_ICON = { weapon: "⚔️", armor: "🛡️", spell: "🔮", item: "🧪" };
+  const TARGET_LABEL = { enemy: "1 enemy", self: "self", all_enemies: "all enemies", any: "anyone", all: "everyone" };
+
+  // =================================================================
+  //  Shared rule helpers (work on full players and on snapshots)
+  // =================================================================
+  const cardTarget = (c) => c.target || (c.type === "weapon" ? "enemy" : "self");
+  const sameTeam = (a, b) => a.id === b.id || (a.team != null && a.team === b.team);
+  const hasStatusFlag = (p, flag) => Object.keys(p.status || {}).some((k) => STATUSES[k]?.[flag]);
+  const needsChosenTarget = (c) => ["enemy", "any"].includes(cardTarget(c));
+  const comboPower = (main, extras) => [main, ...extras].reduce((s, c) => s + (c.power || 0), 0);
+  function canUse(p, c) {
+    if (c.type === "armor") return false;
+    if (c.type === "spell") return p.mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells");
+    return true;
+  }
+  function armorValue(a, element) {
+    return a.element && a.element !== "none" && a.element === element ? a.defense * 2 : a.defense;
+  }
+  function isValidTarget(user, card, t) {
+    if (!user || !card || !t || !t.alive) return false;
+    const k = cardTarget(card);
+    if (k === "enemy") return !sameTeam(user, t);
+    return k === "any";
+  }
+  function describeEffect(e) {
+    const ei = e.element && e.element !== "none" ? ` ${ELEMENTS[e.element]?.icon || e.element}` : "";
+    switch (e.kind) {
+      case "damage": return `Deal ${e.amount}${ei} damage`;
+      case "drain": return `Drain ${e.amount}${ei} HP`;
+      case "heal": return `Heal ${e.amount}`;
+      case "mp": return `+${e.amount} MP`;
+      case "gold": return `+${e.amount} gold`;
+      case "draw": return `Draw ${e.amount}`;
+      case "status": return `${STATUSES[e.status]?.label || e.status} (${e.turns})`;
+      case "cleanse": return e.status ? `Cure ${STATUSES[e.status]?.label || e.status}` : "Cleanse all";
+      case "steal_gold": return `Steal ${e.amount} gold`;
+      case "steal_card": return `Steal ${e.amount || 1} card`;
+      default: return e.kind;
+    }
+  }
+
+  // =================================================================
+  //  Network state
+  // =================================================================
+  const net = {
+    role: null,        // "host" | "client"
+    peer: null,
+    hostConn: null,    // client → host connection
+    myId: null,
+    code: null,
+    pending: new Map(),// host: request id → { res, conn, req, player }
+    seq: 0,
+    lobbyPlayers: [],  // client's copy of the lobby
+  };
+  let lobby = [];      // host: { id, name, color, team, kind: host|remote|ai, conn }
+  let nextId = 1;
+  let view = null;     // the snapshot this browser renders
+  const ui = { req: null, done: null, mode: "idle", selected: null, combo: [] };
+
+  // =================================================================
+  //  HOST: game state & engine
+  // =================================================================
+  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0 };
+  let uid = 0;
+
+  function drawCard() {
+    const total = CARDS.reduce((s, c) => s + (c.weight ?? 10), 0);
+    let r = Math.random() * total;
+    for (const c of CARDS) {
+      r -= c.weight ?? 10;
+      if (r <= 0) return { ...c, uid: ++uid };
+    }
+    return { ...CARDS[0], uid: ++uid };
+  }
+  function give(p, n) { for (let i = 0; i < n && p.hand.length < C.maxHand; i++) p.hand.push(drawCard()); }
+  function removeCard(p, card) { const i = p.hand.findIndex((c) => c.uid === card.uid); if (i >= 0) p.hand.splice(i, 1); }
+  const findCard = (p, u) => p.hand.find((c) => c.uid === u);
+  const enemiesOf = (p) => state.players.filter((x) => x.alive && !sameTeam(p, x));
+  const nm = (p) => `<b style="color:${p.color}">${esc(p.name)}</b>`;
+
+  function log(msg, cls = "") {
+    appendLog(msg, cls);
+    broadcast({ t: "log", html: msg, cls });
+  }
+  // Visual effect: plays here and on every connected screen.
+  function fx(kind, data) {
+    playFx(kind, data);
+    broadcast({ t: "fx", kind, data });
+  }
+  const strip = (c) => ({ ...c }); // cards are plain data, safe to send
+
+  function snapshot(forId) {
+    return {
+      round: state.round, over: state.over, current: state.current ? state.current.id : null,
+      players: state.players.map((p) => ({
+        id: p.id, name: p.name, color: p.color, team: p.team, kind: p.kind,
+        hp: p.hp, mp: p.mp, gold: p.gold, status: { ...p.status }, alive: p.alive,
+        handCount: p.hand.length, hand: p.id === forId ? p.hand : null,
+      })),
+    };
+  }
+  function sync() {
+    for (const p of state.players) if (p.kind === "remote") send(p.conn, { t: "state", s: snapshot(p.id) });
+    view = snapshot(net.myId);
+    renderGame();
+  }
+
+  // Ask a player for a decision. Bots decide instantly, the host uses the
+  // local UI, and remote players get a message and answer back.
+  async function ask(p, req) {
+    if (p.kind === "ai") {
+      if (req.kind === "turn") await sleep(C.aiDelay);
+      return aiDecide(p, req);
+    }
+    sync();
+    if (p.kind === "host") return new Promise((res) => showRequest(req, res));
+    return new Promise((res) => {
+      const id = ++net.seq;
+      net.pending.set(id, { res, conn: p.conn, req, player: p });
+      send(p.conn, { t: "ask", id, req });
+    });
+  }
+
+  // ---- Core actions (also exposed to cards.js as `api`) ----
+  function dealDamage(t, amount, source, reason = "") {
+    if (!t.alive || amount <= 0) return;
+    t.hp -= amount;
+    fx("damage", { target: t.id, amount });
+    log(`${nm(t)} takes <span class="dmg">${amount}</span> damage${reason ? " from " + esc(reason) : ""}.`);
+    if (t.hp <= 0) kill(t, source);
+    sync();
+  }
+  function kill(t, src) {
+    t.hp = 0; t.alive = false; t.status = {};
+    fx("ko", { target: t.id });
+    log(`💀 ${nm(t)} has fallen!`, "big");
+    if (src && src !== t && src.alive && t.gold > 0) {
+      log(`${nm(src)} loots ${t.gold} gold.`);
+      src.gold += t.gold; t.gold = 0;
+    }
+    t.hand = [];
+  }
+  function heal(t, n) {
+    if (!t.alive || n <= 0) return;
+    const before = t.hp;
+    t.hp = Math.min(C.maxHP, t.hp + n);
+    fx("heal", { target: t.id, amount: t.hp - before });
+    log(`${nm(t)} recovers <span class="heal">${t.hp - before}</span> HP.`);
+    sync();
+  }
+  function gainMP(t, n) { t.mp = Math.min(C.maxMP, t.mp + n); log(`${nm(t)} gains ${n} MP.`); }
+  function gainGold(t, n) { t.gold += n; log(`${nm(t)} gains ${n} gold.`); }
+  function addStatus(t, s, turns) {
+    if (!t.alive || !STATUSES[s]) return;
+    t.status[s] = Math.max(t.status[s] || 0, turns);
+    fx("status", { target: t.id, icon: STATUSES[s].icon });
+    log(`${nm(t)} is afflicted: ${STATUSES[s].icon} ${STATUSES[s].label}.`);
+  }
+  function cleanse(t, s) { if (s) delete t.status[s]; else t.status = {}; log(`${nm(t)} is cleansed.`); }
+
+  async function attack(att, def, power, element, opts = {}) {
+    if (!def.alive) return 0;
+    const elIcon = ELEMENTS[element]?.icon || "";
+    log(`${nm(att)} → ${nm(def)}: ${power}${elIcon} ${opts.magic ? "magic" : "attack"}${opts.pierce ? " (piercing)" : ""}`);
+    let chosen = [];
+    const atkCards = (opts.cards || state.playing || []).map(strip);
+    if (!opts.pierce) {
+      const usable = def.hand.filter((c) => c.type === "armor" && (!opts.magic || c.magic));
+      if (usable.length) {
+        const ans = await ask(def, {
+          kind: "defend", attacker: att.id, power, element, magic: !!opts.magic,
+          reflected: !!opts.reflected, cards: atkCards, usable: usable.map((c) => c.uid),
+        });
+        const ids = new Set(Array.isArray(ans?.armor) ? ans.armor : []);
+        chosen = usable.filter((c) => ids.has(c.uid));
+      }
+    }
+    fx("strike", { from: att.id, to: def.id, icon: ELEMENTS[element]?.icon || (opts.magic ? "✨" : "⚔️") });
+    await sleep(450);
+    let block = 0;
+    for (const a of chosen) { block += armorValue(a, element); removeCard(def, a); }
+    if (chosen.length) {
+      fx("block", { target: def.id, amount: block, cards: chosen.map(strip) });
+      log(`${nm(def)} blocks ${block} with ${chosen.map((a) => esc(a.name)).join(", ")}.`);
+    }
+    if (!opts.reflected && chosen.some((a) => a.reflect) && att.alive) {
+      fx("reflect", { from: def.id, to: att.id });
+      log(`💠 ${nm(def)} reflects the attack back at ${nm(att)}!`);
+      await sleep(500);
+      await attack(def, att, power, element, { ...opts, cards: atkCards, reflected: true });
+      return 0;
+    }
+    const dmg = Math.max(0, power - block);
+    if (dmg === 0) { fx("nodmg", { target: def.id }); log(`${nm(def)} takes no damage!`); }
+    dealDamage(def, dmg, att);
+    sync();
+    return dmg;
+  }
+
+  const api = {
+    attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, log,
+    draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
+    players: () => state.players,
+  };
+
+  function resolveTargets(p, card, chosen) {
+    const t = cardTarget(card);
+    if (t === "self") return [p];
+    if (t === "all_enemies") return enemiesOf(p);
+    if (t === "all") return state.players.filter((x) => x.alive);
+    return chosen ? [chosen] : [];
+  }
+
+  async function useCard(p, card, targets, extras = []) {
+    removeCard(p, card);
+    for (const x of extras) removeCard(p, x);
+    log(`${nm(p)} uses <b>${TYPE_ICON[card.type]} ${esc(card.name)}</b>${extras.length ? " + " + extras.map((x) => esc(x.name)).join(" + ") : ""}.`);
+    if (card.type === "spell") p.mp -= card.mpCost || 0;
+    if (needsChosenTarget(card) && hasStatusFlag(p, "misdirect")) {
+      const pool = state.players.filter((x) => x.alive && x !== p);
+      if (pool.length) { targets = [pick(pool)]; log(`🌫️ ${nm(p)} is lost in the fog and hits ${nm(targets[0])}!`); }
+    }
+    state.playing = [card, ...extras];
+    sync();
+    fx("play", {
+      player: p.id, targets: targets.map((t) => t.id), cards: state.playing.map(strip),
+      power: card.type === "weapon" ? comboPower(card, extras) : null,
+    });
+    await sleep(C.fxDelay ?? 900);
+    if (card.type === "weapon") {
+      const all = [card, ...extras];
+      const power = comboPower(card, extras);
+      let element = card.element || "none";
+      for (const x of extras) if (x.element && x.element !== "none") element = x.element;
+      const pierce = all.some((c) => c.pierce);
+      for (const t of targets) {
+        const dealt = await attack(p, t, power, element, { pierce });
+        const h = card.onHit;
+        if (h && dealt > 0 && t.alive && Math.random() < (h.chance ?? 1)) addStatus(t, h.status, h.turns);
+      }
+    } else {
+      for (const t of targets) {
+        for (const e of card.effects || []) {
+          const fn = EFFECTS[e.kind];
+          if (!fn) { log(`(unknown effect "${esc(e.kind)}")`); continue; }
+          if (!t.alive) continue;
+          await fn(api, p, t, e);
+        }
+      }
+    }
+    state.playing = null;
+    sync();
+  }
+
+  // Validate and carry out a player's chosen action.
+  async function doAction(p, a) {
+    const pray = () => { give(p, 1); log(`🙏 ${nm(p)} prays and receives a card.`); };
+    if (!a || typeof a !== "object" || a.type === "pray") return pray();
+    if (a.type === "discard") {
+      const c = findCard(p, a.card);
+      if (!c) return pray();
+      removeCard(p, c); give(p, 1);
+      return log(`${nm(p)} discards a card and draws.`);
+    }
+    if (a.type === "use") {
+      const card = findCard(p, a.card);
+      if (!card || !canUse(p, card)) return pray();
+      let target = null;
+      if (needsChosenTarget(card)) {
+        target = state.players.find((x) => x.id === a.target);
+        if (!isValidTarget(p, card, target)) return pray();
+      }
+      let extras = [];
+      if (card.type === "weapon" && Array.isArray(a.extras)) {
+        const seen = new Set([card.uid]);
+        for (const u of a.extras) {
+          const c = findCard(p, u);
+          if (c && !seen.has(u) && c.type === "weapon" && c.addon) { seen.add(u); extras.push(c); }
+        }
+      }
+      return useCard(p, card, resolveTargets(p, card, target), extras);
+    }
+    return pray();
+  }
+
+  async function merchant(p) {
+    const offers = Array.from({ length: C.merchantOffers }, drawCard);
+    log(`🛒 A merchant visits ${nm(p)}.`);
+    const ans = await ask(p, { kind: "merchant", offers });
+    const seen = new Set();
+    for (const i of Array.isArray(ans?.buy) ? ans.buy : []) {
+      if (seen.has(i) || !offers[i]) continue;
+      seen.add(i);
+      const c = offers[i], price = c.price ?? 5;
+      if (price <= p.gold && p.hand.length < C.maxHand) {
+        p.gold -= price; p.hand.push(c);
+        log(`${nm(p)} buys ${esc(c.name)} for ${price} gold.`);
+      }
+    }
+  }
+
+  async function playTurn(p) {
+    log(`— ${nm(p)}'s turn (round ${state.round}) —`, "turn");
+    for (const k of Object.keys(p.status)) {
+      STATUSES[k]?.onTurnStart?.(p, api);
+      if (!p.alive) return;
+    }
+    give(p, C.drawPerTurn);
+    p.mp = Math.min(C.maxMP, p.mp + C.mpRegen);
+    sync();
+
+    if (hasStatusFlag(p, "skipTurn")) {
+      log(`${nm(p)} cannot act!`);
+      await sleep(C.aiDelay);
+    } else {
+      if (Math.random() < C.merchantChance) await merchant(p);
+      const a = await ask(p, { kind: "turn" });
+      await doAction(p, a);
+    }
+    for (const k of Object.keys(p.status)) {
+      if (--p.status[k] <= 0) { delete p.status[k]; log(`${nm(p)}'s ${STATUSES[k]?.label || k} wears off.`); }
+    }
+    sync();
+  }
+
+  function checkWin() {
+    const alive = state.players.filter((p) => p.alive);
+    if (alive.length > 1 && !alive.every((p) => sameTeam(alive[0], p))) return false;
+    state.over = true;
+    const msg = alive.length ? `🏆 ${alive.map(nm).join(" & ")} win${alive.length > 1 ? "" : "s"}!` : "Everyone fell. It's a draw!";
+    log(msg, "big");
+    sync();
+    broadcast({ t: "over", msg });
+    showGameOver(msg);
+    return true;
+  }
+
+  async function gameLoop(id) {
+    const n = state.players.length;
+    while (!state.over && id === state.gameId) {
+      const p = state.players[state.turn];
+      if (p.alive) {
+        state.current = p;
+        sync();
+        await playTurn(p);
+        if (checkWin()) break;
+      }
+      state.turn = (state.turn + 1) % n;
+      if (state.turn === 0) state.round++;
+    }
+  }
+
+  function startGame() {
+    if (lobby.length < 2) return setLobbyStatus("You need at least 2 players (add a bot or invite a friend).");
+    const sides = new Set(lobby.map((p) => (p.team == null ? "solo" + p.id : "team" + p.team)));
+    if (sides.size < 2) return setLobbyStatus("Everyone is on the same team. Put someone on another side.");
+    setLobbyStatus("");
+    state.gameId++;
+    state.players = lobby.map((b) => ({
+      id: b.id, name: b.name, color: b.color, team: b.team, kind: b.kind, conn: b.conn || null,
+      hp: C.startHP, mp: C.startMP, gold: C.startGold, hand: [], status: {}, alive: true,
+    }));
+    state.players.forEach((p) => give(p, C.startHand));
+    state.turn = Math.floor(Math.random() * state.players.length);
+    state.round = 1; state.over = false; state.current = null; state.running = true;
+    broadcast({ t: "start" });
+    onGameStart();
+    log("A new brawl begins!", "big");
+    sync();
+    gameLoop(state.gameId);
+  }
+
+  function backToLobby() {
+    state.running = false;
+    resetUi(); hideModal();
+    showScreen("lobby");
+    broadcastLobby();
+  }
+
+  // =================================================================
+  //  AI
+  // =================================================================
+  function offenseScore(c) {
+    let s = 0;
+    if (c.type === "weapon") s = c.power + (c.pierce ? 3 : 0) + (c.onHit ? 2 : 0);
+    else for (const e of c.effects || []) s += e.kind === "damage" || e.kind === "drain" ? e.amount : e.kind === "status" ? 4 : 2;
+    if (cardTarget(c) === "all_enemies") s *= 1.8;
+    return s;
+  }
+  const healAmount = (c) => (c.effects || []).filter((e) => e.kind === "heal").reduce((s, e) => s + e.amount, 0);
+
+  function aiDecide(p, req) {
+    if (req.kind === "turn") return aiTurnAction(p);
+    if (req.kind === "defend") {
+      const usable = p.hand.filter((c) => req.usable.includes(c.uid));
+      return { armor: aiDefend(p, req.power, req.element, usable).map((c) => c.uid) };
+    }
+    if (req.kind === "merchant") {
+      const opts = req.offers.map((c, i) => ({ c, i })).filter(({ c }) => (c.price ?? 5) <= p.gold);
+      if (opts.length && p.hand.length < C.maxHand && Math.random() < 0.7) {
+        opts.sort((a, b) => (b.c.price ?? 5) - (a.c.price ?? 5));
+        return { buy: [opts[0].i] };
+      }
+      return { buy: [] };
+    }
+    return null;
+  }
+
+  function aiTurnAction(p) {
+    const enemies = enemiesOf(p);
+    const usable = p.hand.filter((c) => canUse(p, c));
+    const use = (card, target, extras = []) => ({ type: "use", card: card.uid, target: target?.id, extras: extras.map((c) => c.uid) });
+
+    const heals = usable.filter((c) => cardTarget(c) === "self" && healAmount(c) > 0).sort((a, b) => healAmount(b) - healAmount(a));
+    if (p.hp < C.startHP * 0.45 && heals.length) return use(heals[0]);
+
+    if (p.status.poison || p.status.curse || p.status.fog) {
+      const cure = usable.find((c) => (c.effects || []).some((e) => e.kind === "cleanse" && (!e.status || p.status[e.status])));
+      if (cure) return use(cure);
+    }
+
+    const offensive = usable.filter((c) => cardTarget(c) !== "self").sort((a, b) => offenseScore(b) - offenseScore(a));
+    if (offensive.length && enemies.length) {
+      const card = offensive[0];
+      let target = null;
+      if (needsChosenTarget(card)) {
+        target = Math.random() < 0.65 ? [...enemies].sort((a, b) => a.hp - b.hp)[0] : pick(enemies);
+        if (card.effects?.some((e) => e.kind === "steal_gold")) target = [...enemies].sort((a, b) => b.gold - a.gold)[0];
+      }
+      const extras = card.type === "weapon"
+        ? p.hand.filter((c) => c.type === "weapon" && c.addon && c.uid !== card.uid && Math.random() < 0.6)
+        : [];
+      return use(card, target, extras);
+    }
+
+    const selfUse = usable.find((c) => cardTarget(c) === "self" && (healAmount(c) === 0 || p.hp < C.startHP - healAmount(c)) &&
+      !(c.effects || []).some((e) => e.kind === "cleanse"));
+    if (selfUse) return use(selfUse);
+
+    const armors = p.hand.filter((c) => c.type === "armor").sort((a, b) => a.defense - b.defense);
+    if (p.hand.length >= C.maxHand - 1 && armors.length > 3) return { type: "discard", card: armors[0].uid };
+    return { type: "pray" };
+  }
+
+  function aiDefend(p, power, element, usable) {
+    if (power <= 2 && p.hp > 15) return [];
+    const mirror = usable.find((c) => c.reflect);
+    if (mirror && power >= 5) return [mirror];
+    const scored = usable.filter((c) => !c.reflect).map((c) => ({ c, v: armorValue(c, element) })).sort((a, b) => a.v - b.v);
+    const single = scored.find((s) => s.v >= power);
+    if (single) return [single.c];
+    const chosen = []; let total = 0;
+    for (const s of [...scored].reverse()) { if (total >= power) break; chosen.push(s.c); total += s.v; }
+    return chosen;
+  }
+
+  // =================================================================
+  //  Networking: host side
+  // =================================================================
+  function send(conn, msg) { try { if (conn && conn.open) conn.send(msg); } catch (e) { /* ignore */ } }
+  function broadcast(msg) { if (net.role === "host") for (const p of lobby) if (p.kind === "remote") send(p.conn, msg); }
+  const lobbyView = () => lobby.map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, kind: p.kind }));
+  function broadcastLobby() {
+    broadcast({ t: "lobby", players: lobbyView(), code: net.code });
+    renderLobby(lobbyView());
+  }
+  function nextColor() { return COLORS.find((c) => !lobby.some((p) => p.color === c)) || pick(COLORS); }
+
+  function makeCode() {
+    const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    return Array.from({ length: 5 }, () => a[Math.floor(Math.random() * a.length)]).join("");
+  }
+
+  function startHosting(name) {
+    net.role = "host"; net.myId = 0;
+    lobby = [{ id: 0, name, color: COLORS[0], team: null, kind: "host" }];
+    nextId = 1;
+    showScreen("lobby");
+    broadcastLobby();
+    if (!window.Peer) { setLobbyStatus("Online play is unavailable (couldn't load PeerJS). You can still play against bots."); return; }
+    const open = (attempt) => {
+      net.code = makeCode();
+      const peer = new Peer(ROOM_PREFIX + net.code);
+      net.peer = peer;
+      setLobbyStatus("Creating room…");
+      peer.on("open", () => { setLobbyStatus(""); broadcastLobby(); });
+      peer.on("connection", hostAccept);
+      peer.on("disconnected", () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
+      peer.on("error", (err) => {
+        if (err.type === "unavailable-id" && attempt < 3) { peer.destroy(); open(attempt + 1); }
+        else if (!net.code || err.type !== "peer-unavailable") setLobbyStatus(`Network problem (${err.type}). Bots still work.`);
+      });
+    };
+    open(0);
+  }
+
+  // Heartbeat: closed tabs don't always fire "close", so both sides ping
+  // every 2s and treat silence as a disconnect.
+  const PING_MS = 2000, TIMEOUT_MS = 8000;
+  setInterval(() => {
+    if (net.role === "host") {
+      const now = Date.now();
+      for (const p of [...lobby]) {
+        if (p.kind !== "remote") continue;
+        if (now - (p.conn._seen || now) > TIMEOUT_MS) { onHostDisconnect(p.conn); try { p.conn.close(); } catch (e) { /* ignore */ } }
+        else send(p.conn, { t: "ping" });
+      }
+    } else if (net.role === "client" && net.myId != null) {
+      send(net.hostConn, { t: "ping" });
+      if (Date.now() - (net.hostSeen || Date.now()) > TIMEOUT_MS + 2000) hostGone();
+    }
+  }, PING_MS);
+
+  function hostAccept(conn) {
+    conn._seen = Date.now();
+    conn.on("data", (msg) => { conn._seen = Date.now(); onHostData(conn, msg); });
+    conn.on("close", () => onHostDisconnect(conn));
+    conn.on("error", () => onHostDisconnect(conn));
+  }
+
+  function onHostData(conn, msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.t === "hello") {
+      if (conn._player) return;
+      const reject = (reason) => { send(conn, { t: "reject", reason }); setTimeout(() => conn.close(), 500); };
+      if (state.running) return reject("That game has already started.");
+      if (lobby.length >= MAX_PLAYERS) return reject("That room is full.");
+      const p = { id: nextId++, name: cleanName(msg.name) || "Player", color: nextColor(), team: null, kind: "remote", conn };
+      conn._player = p;
+      lobby.push(p);
+      send(conn, { t: "welcome", id: p.id, code: net.code });
+      broadcastLobby();
+    } else if (msg.t === "answer") {
+      const pend = net.pending.get(msg.id);
+      if (!pend || pend.conn !== conn) return;
+      net.pending.delete(msg.id);
+      pend.res(msg.ans);
+    }
+  }
+
+  function onHostDisconnect(conn) {
+    const lp = conn._player;
+    if (!lp || lp.gone) return;
+    lp.gone = true;
+    lobby = lobby.filter((x) => x !== lp);
+    if (!state.running) return broadcastLobby();
+    const gp = state.players.find((x) => x.id === lp.id);
+    if (gp) {
+      gp.kind = "ai"; gp.conn = null;
+      log(`🔌 ${nm(gp)} disconnected. A bot takes over.`);
+      for (const [id, pend] of net.pending) {
+        if (pend.conn === conn) { net.pending.delete(id); pend.res(aiDecide(gp, pend.req)); }
+      }
+      sync();
+    }
+  }
+
+  // =================================================================
+  //  Networking: client side
+  // =================================================================
+  function joinGame(name, code) {
+    if (!window.Peer) return setStartStatus("Couldn't load PeerJS. Check your internet connection.");
+    if (!/^[A-Z0-9]{5}$/.test(code)) return setStartStatus("Enter the 5-character room code.");
+    net.role = "client";
+    setStartStatus("Connecting…");
+    const peer = new Peer();
+    net.peer = peer;
+    peer.on("open", () => {
+      const conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
+      net.hostConn = conn;
+      conn.on("open", () => send(conn, { t: "hello", name }));
+      conn.on("data", onClientData);
+      conn.on("close", hostGone);
+    });
+    peer.on("error", (err) => {
+      setStartStatus(err.type === "peer-unavailable" ? "No game found with that code." : `Connection error (${err.type}).`);
+      if (!net.myId) { try { peer.destroy(); } catch (e) { /* ignore */ } net.role = null; }
+    });
+  }
+
+  function onClientData(msg) {
+    net.hostSeen = Date.now();
+    if (!msg || typeof msg !== "object") return;
+    switch (msg.t) {
+      case "welcome": net.myId = msg.id; net.code = msg.code; showScreen("lobby"); break;
+      case "reject":
+        net.role = null; net.myId = null;
+        try { net.peer.destroy(); } catch (e) { /* ignore */ }
+        resetUi(); hideModal(); setStartStatus(msg.reason); showScreen("start"); break;
+      case "lobby":
+        net.code = msg.code; net.lobbyPlayers = msg.players;
+        resetUi(); hideModal(); showScreen("lobby"); renderLobby(msg.players); break;
+      case "start": onGameStart(); break;
+      case "state": view = msg.s; renderGame(); break;
+      case "log": appendLog(msg.html, msg.cls); break;
+      case "fx": playFx(msg.kind, msg.data || {}); break;
+      case "ask": showRequest(msg.req, (ans) => send(net.hostConn, { t: "answer", id: msg.id, ans })); break;
+      case "over": showGameOver(msg.msg); break;
+    }
+  }
+
+  function hostGone() {
+    if (net.role !== "client" || net.hostLost) return;
+    net.hostLost = true;
+    const box = openModal("Connection lost");
+    const btn = el("button", "btn", "Back to start");
+    btn.onclick = () => location.reload();
+    box.append(el("div", "modal-title", "😢 The host left the game."), btn);
+  }
+
+  // =================================================================
+  //  UI: requests from the engine (turn / defend / merchant)
+  // =================================================================
+  function resetUi() { ui.req = null; ui.done = null; ui.mode = "idle"; ui.selected = null; ui.combo = []; }
+
+  function showRequest(req, respond) {
+    ui.req = req;
+    ui.done = (ans) => { resetUi(); hideModal(); renderGame(); respond(ans); };
+    ui.selected = null; ui.combo = [];
+    if (req.kind === "turn") { ui.mode = "pick"; renderGame(); }
+    else if (req.kind === "defend") showDefendModal(req);
+    else if (req.kind === "merchant") showMerchantModal(req);
+  }
+
+  const me = () => view?.players.find((p) => p.id === net.myId);
+  const viewPlayer = (id) => view?.players.find((p) => p.id === id);
+
+  function cardRow(cards, animate) {
+    const row = el("div", "stage-cards");
+    cards.forEach((c, i) => {
+      if (i) row.append(el("span", "plus", "+"));
+      const ce = cardEl(c, true);
+      if (animate) { ce.classList.add("deal-in"); ce.style.animationDelay = `${i * 0.12}s`; }
+      row.append(ce);
+    });
+    return row;
+  }
+
+  function showDefendModal(req) {
+    const self = me();
+    const usable = (self?.hand || []).filter((c) => req.usable.includes(c.uid));
+    const att = viewPlayer(req.attacker);
+    const chosen = new Set();
+    const box = openModal(req.reflected ? "!! REFLECTED !!" : "!! INCOMING ATTACK !!");
+    const elInfo = ELEMENTS[req.element];
+
+    const inc = el("div", "modal-section incoming");
+    inc.append(el("div", "section-label",
+      `${att ? nm(att) : "Someone"} ${req.reflected ? "bounced an attack back at you" : "attacks you"} with:`));
+    const row1 = el("div", "incoming-row");
+    if (req.cards?.length) row1.append(cardRow(req.cards, true));
+    row1.append(el("div", "power-burst", `${req.power}${elInfo?.icon ? " " + elInfo.icon : ""}`));
+    inc.append(row1);
+    inc.append(el("div", "small",
+      (req.magic ? "✨ Magic attack: only ✦ armor can block it. " : "⚔️ Physical attack. ") +
+      (req.element && req.element !== "none" ? `${elInfo.label} armor blocks DOUBLE!` : "")));
+
+    const arm = el("div", "modal-section");
+    arm.append(el("div", "section-label", "Pick your armor (click to select, click again to unselect):"));
+    const row = el("div", "hand"); row.style.minHeight = "auto"; row.style.justifyContent = "center";
+    const summary = el("div", "dmg-preview");
+    const upd = () => {
+      const b = [...chosen].reduce((s, c) => s + armorValue(c, req.element), 0);
+      if ([...chosen].some((c) => c.reflect) && !req.reflected) summary.innerHTML = "💠 You will REFLECT the attack!";
+      else {
+        const take = Math.max(0, req.power - b);
+        summary.innerHTML = take === 0 ? `🛡️ Blocking ${b}: <span style="color:#006600">FULLY BLOCKED!</span>`
+          : `🛡️ Blocking <b>${b}</b>, so you take <span class="dmg" style="color:#cc0000">${take}</span> damage`;
+      }
+    };
+    for (const c of usable) {
+      const ce = cardEl(c, true);
+      ce.onclick = () => { chosen.has(c) ? chosen.delete(c) : chosen.add(c); ce.classList.toggle("selected"); upd(); };
+      row.appendChild(ce);
+    }
+    arm.append(row);
+    const btn = el("button", "btn big", "Confirm");
+    btn.onclick = () => ui.done({ armor: [...chosen].map((c) => c.uid) });
+    upd();
+    box.append(inc, arm, summary, btn);
+  }
+
+  function showMerchantModal(req) {
+    const self = me();
+    const chosen = new Set();
+    const box = openModal("Ye Olde Merchant");
+    const info = el("div", "modal-sub");
+    const row = el("div", "hand"); row.style.minHeight = "auto"; row.style.justifyContent = "center";
+    const total = () => [...chosen].reduce((s, i) => s + (req.offers[i].price ?? 5), 0);
+    const upd = () => {
+      info.innerHTML = `💰 Your gold: <b>${self.gold}</b> · Cart: <b>${total()}</b> · Hand ${self.handCount + chosen.size}/${C.maxHand}`;
+      [...row.children].forEach((ce, i) => {
+        const price = req.offers[i].price ?? 5;
+        const ok = chosen.has(i) || (total() + price <= self.gold && self.handCount + chosen.size < C.maxHand);
+        ce.classList.toggle("disabled", !ok);
+      });
+    };
+    req.offers.forEach((c, i) => {
+      const ce = cardEl(c, true);
+      ce.appendChild(el("div", "price", `💰 ${c.price ?? 5} gold`));
+      ce.onclick = () => {
+        if (ce.classList.contains("disabled")) return;
+        chosen.has(i) ? chosen.delete(i) : chosen.add(i);
+        ce.classList.toggle("selected"); upd();
+      };
+      row.appendChild(ce);
+    });
+    const btn = el("button", "btn big", "Done");
+    btn.onclick = () => ui.done({ buy: [...chosen] });
+    box.append(el("div", "modal-title", "🛒 A wandering merchant appears!"),
+      el("div", "modal-sub small", "\"Got some rare stuff 4 ya, stranger...\""), info, row, btn);
+    upd();
+  }
+
+  function onHandClick(card) {
+    const self = me();
+    if (!ui.req || ui.req.kind !== "turn" || !self) return;
+    if (ui.mode === "discard") return ui.done({ type: "discard", card: card.uid });
+    if (ui.mode === "target" && ui.selected?.uid === card.uid) { ui.mode = "pick"; ui.selected = null; ui.combo = []; return renderGame(); }
+    if (ui.mode === "target" && ui.selected?.type === "weapon" && card.type === "weapon" && card.addon) {
+      const i = ui.combo.findIndex((c) => c.uid === card.uid);
+      i >= 0 ? ui.combo.splice(i, 1) : ui.combo.push(card);
+      return renderGame();
+    }
+    if (!canUse(self, card)) return flash(card.type === "armor" ? "Armor is used when you're attacked." : "You can't use that right now.");
+    ui.combo = [];
+    if (needsChosenTarget(card)) { ui.mode = "target"; ui.selected = card; renderGame(); }
+    else ui.done({ type: "use", card: card.uid });
+  }
+
+  function onPlayerClick(t) {
+    if (ui.mode !== "target" || !isValidTarget(me(), ui.selected, t)) return;
+    ui.done({ type: "use", card: ui.selected.uid, target: t.id, extras: ui.combo.map((c) => c.uid) });
+  }
+
+  function flash(msg) {
+    const h = $("#hint"); h.textContent = msg; h.classList.add("warn");
+    setTimeout(() => h.classList.remove("warn"), 1400);
+  }
+
+  // =================================================================
+  //  Visual effects
+  // =================================================================
+  const playerEls = new Map();
+  let lastPlay = null, stageKey = null, playSeq = 0;
+
+  function centerOf(e) {
+    const r = e.getBoundingClientRect();
+    return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }
+  function floatText(id, text, cls) {
+    const e = playerEls.get(id), c = e && centerOf(e);
+    if (!c) return;
+    const f = el("div", "float " + cls, esc(text));
+    f.style.left = c.x + "px"; f.style.top = c.y + "px";
+    document.body.appendChild(f);
+    setTimeout(() => f.remove(), 1200);
+  }
+  function pulse(id, cls) {
+    const e = playerEls.get(id);
+    if (!e) return;
+    e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls);
+    setTimeout(() => e.classList.remove(cls), 650);
+  }
+  function flyBetween(fromEl, toEl, html, cls, duration) {
+    const s = fromEl && centerOf(fromEl), t = toEl && centerOf(toEl);
+    if (!s || !t) return;
+    const p = el("div", cls, html);
+    document.body.appendChild(p);
+    const anim = p.animate([
+      { transform: `translate(${s.x}px, ${s.y}px) scale(.5) rotate(0deg)`, opacity: 0.6 },
+      { transform: `translate(${t.x}px, ${t.y}px) scale(1.3) rotate(360deg)`, opacity: 1 },
+    ], { duration, easing: "ease-in" });
+    anim.onfinish = () => p.remove();
+  }
+
+  function playFx(kind, d) {
+    switch (kind) {
+      case "play":
+        lastPlay = { ...d, seq: ++playSeq };
+        stageKey = null;
+        renderStage();
+        flyBetween(playerEls.get(d.player), $("#stage-body"), "🃏", "projectile", 380);
+        break;
+      case "strike": flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420); break;
+      case "reflect": flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420); break;
+      case "damage": floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake"); break;
+      case "heal": if (d.amount > 0) { floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
+      case "block": floatText(d.target, `🛡 ${d.amount}`, "block"); break;
+      case "nodmg": setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
+      case "status": floatText(d.target, d.icon, "status"); break;
+      case "ko": setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
+    }
+  }
+
+  // =================================================================
+  //  Rendering
+  // =================================================================
+  function showScreen(name) {
+    for (const s of ["start", "lobby", "game"]) $(`#${s}-screen`).classList.toggle("hidden", s !== name);
+    $("#room-badge").textContent = net.code && name !== "start" ? `ROOM: ${net.code}` : "";
+  }
+  function winTitle(title, onClose) {
+    const t = el("div", "win-title", `<span>${esc(title)}</span>`);
+    const x = el("span", "x", "×");
+    if (onClose) x.onclick = onClose; else x.style.visibility = "hidden";
+    t.append(x);
+    return t;
+  }
+  function openModal(title = "Relic Brawl") {
+    $("#modal").classList.remove("hidden");
+    const b = $("#modal-box"); b.innerHTML = "";
+    b.append(winTitle(title));
+    return b;
+  }
+  function hideModal() { $("#modal").classList.add("hidden"); }
+  function setStartStatus(t) { $("#start-status").textContent = t; }
+  function setLobbyStatus(t) { $("#lobby-status").textContent = t; }
+  function clearLog() { $("#log").innerHTML = ""; }
+  function appendLog(html, cls = "") {
+    const box = $("#log");
+    box.appendChild(el("div", "log-line " + (cls || ""), html));
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function resetBoard() {
+    $("#players").innerHTML = ""; playerEls.clear();
+    lastPlay = null; stageKey = null;
+    $("#stage-body").innerHTML = "";
+  }
+  function onGameStart() {
+    resetUi(); clearLog(); hideModal(); resetBoard(); showScreen("game"); bumpCounter();
+  }
+
+  function renderLobby(players) {
+    const isHost = net.role === "host";
+    $("#room-code").textContent = net.code || (isHost ? "…" : "");
+    $("#lobby-host-controls").classList.toggle("hidden", !isHost);
+    $("#lobby-wait").classList.toggle("hidden", isHost);
+    const list = $("#lobby-list"); list.innerHTML = "";
+    for (const p of players) {
+      const tr = el("tr");
+      const badge = p.kind === "ai" ? "🤖 Bot" : p.kind === "host" ? "👑 Host" : "🌐 Online";
+      tr.innerHTML = `<td><span class="dot" style="background:${p.color}"></span></td>
+        <td><b>${esc(p.name)}</b>${p.id === net.myId ? " <i>(you)</i>" : ""}</td><td>${badge}</td>`;
+      const tdTeam = el("td"), tdAct = el("td");
+      if (isHost) {
+        const sel = el("select");
+        sel.innerHTML = `<option value="">Solo</option>` + [1, 2, 3, 4].map((n) => `<option value="${n}">Team ${n}</option>`).join("");
+        sel.value = p.team == null ? "" : String(p.team);
+        sel.onchange = () => { const lp = lobby.find((x) => x.id === p.id); if (lp) { lp.team = sel.value === "" ? null : +sel.value; broadcastLobby(); } };
+        tdTeam.append(sel);
+        if (p.kind !== "host") {
+          const rm = el("button", "btn small", p.kind === "ai" ? "Remove" : "Kick");
+          rm.onclick = () => {
+            const lp = lobby.find((x) => x.id === p.id);
+            if (!lp) return;
+            if (lp.kind === "remote") { lp.gone = true; send(lp.conn, { t: "reject", reason: "You were removed by the host." }); setTimeout(() => lp.conn.close(), 300); }
+            lobby = lobby.filter((x) => x !== lp);
+            broadcastLobby();
+          };
+          tdAct.append(rm);
+        }
+      } else {
+        tdTeam.textContent = p.team == null ? "Solo" : `Team ${p.team}`;
+      }
+      tr.append(tdTeam, tdAct);
+      list.appendChild(tr);
+    }
+  }
+
+  function cardArt(c) {
+    return c.art || (c.element && c.element !== "none" ? ELEMENTS[c.element]?.icon : "") || TYPE_ICON[c.type] || "❔";
+  }
+  function cardEl(c, usable) {
+    const d = el("div", `card type-${esc(c.type)}${usable ? "" : " disabled"}`);
+    const elLabel = c.element && c.element !== "none" ? ELEMENTS[c.element]?.label || c.element : "";
+    let stat = "";
+    if (c.type === "weapon") stat = `⚔ ${c.power}`;
+    if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
+    if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP`;
+    const tags = [c.addon && "<b>Combo add-on</b>", c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
+    const effects = [(c.effects || []).map(describeEffect).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
+    const tgt = c.type === "armor" ? (c.magic ? "blocks attacks & spells" : "blocks attacks") : `target: ${TARGET_LABEL[cardTarget(c)] || cardTarget(c)}`;
+    d.innerHTML = `
+      <div class="chead"><span>${esc(c.type)}</span><span>${esc(elLabel)}</span></div>
+      <div class="cname">${esc(c.name)}</div>
+      <div class="cart">${esc(cardArt(c))}</div>
+      ${stat ? `<div class="cstat">${stat}</div>` : ""}
+      <div class="cdesc">${effects}</div>
+      <div class="ctgt">${tgt}</div>`;
+    return d;
+  }
+
+  function renderPlayers(self) {
+    const pl = $("#players");
+    for (const p of view.players) {
+      let d = playerEls.get(p.id);
+      if (!d) { d = el("div", "player"); pl.appendChild(d); playerEls.set(p.id, d); }
+      d.classList.toggle("current", p.id === view.current);
+      d.classList.toggle("dead", !p.alive);
+      const tgt = ui.mode === "target" && isValidTarget(self, ui.selected, p);
+      d.classList.toggle("targetable", tgt);
+      d.onclick = tgt ? () => onPlayerClick(p) : null;
+      const statuses = Object.entries(p.status).map(([k, t]) => `<span title="${esc(STATUSES[k]?.label || k)}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ");
+      d.innerHTML = `
+        <div class="ptitle" style="background:${p.color}"><span>${esc(p.name)}${p.id === net.myId ? " (you)" : ""}${p.kind === "ai" ? " 🤖" : ""}</span>
+          ${p.team != null ? `<span class="team">T${p.team}</span>` : ""}</div>
+        <div class="bar hp"><div style="width:${Math.min(100, (p.hp / C.startHP) * 100)}%"></div><span>HP ${p.hp}</span></div>
+        <div class="bar mp"><div style="width:${Math.min(100, (p.mp / C.maxMP) * 100)}%"></div><span>MP ${p.mp}</span></div>
+        <div class="prow">💰 ${p.gold} &nbsp; 🎴 ${p.handCount} &nbsp; ${statuses}</div>`;
+    }
+  }
+
+  function renderStage() {
+    const body = $("#stage-body");
+    let key, build;
+    if (ui.mode === "target" && ui.selected) {
+      key = `sel:${ui.selected.uid}:${ui.combo.map((c) => c.uid).join(",")}`;
+      build = () => {
+        body.append(el("div", "stage-label", "Your move:"));
+        body.append(cardRow([ui.selected, ...ui.combo], false));
+        if (ui.selected.type === "weapon") {
+          let element = ui.selected.element || "none";
+          for (const x of ui.combo) if (x.element && x.element !== "none") element = x.element;
+          body.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${ELEMENTS[element]?.icon || ""}`));
+        }
+        body.append(el("div", "stage-label blink", "▲ click a target above ▲"));
+      };
+    } else if (lastPlay) {
+      key = `play:${lastPlay.seq}`;
+      build = () => {
+        const who = viewPlayer(lastPlay.player);
+        const targets = (lastPlay.targets || []).map(viewPlayer).filter(Boolean);
+        const tText = targets.length && !(targets.length === 1 && targets[0].id === lastPlay.player)
+          ? ` <span class="arrow">➜</span> ${targets.map(nm).join(", ")}` : "";
+        body.append(el("div", "stage-label", `${who ? nm(who) : "?"} plays${tText}`));
+        body.append(cardRow(lastPlay.cards || [], true));
+        if (lastPlay.power != null && (lastPlay.cards || []).length > 1) body.append(el("div", "stage-total", `TOTAL ⚔ ${lastPlay.power}`));
+      };
+    } else {
+      key = "empty";
+      build = () => body.append(el("div", "stage-empty", "~ the battlefield is quiet... 4 now ~"));
+    }
+    if (key === stageKey) return;
+    stageKey = key;
+    body.innerHTML = "";
+    build();
+  }
+
+  function renderGame() {
+    if (!view) return;
+    const self = me();
+    renderPlayers(self);
+    renderStage();
+
+    const hand = $("#hand"); hand.innerHTML = "";
+    const active = ui.req?.kind === "turn" && ["pick", "target", "discard"].includes(ui.mode);
+    for (const c of self?.hand || []) {
+      const usable = active && (ui.mode === "discard" || canUse(self, c) || (ui.mode === "target" && c.addon && c.type === "weapon"));
+      const ce = cardEl(c, usable);
+      if (ui.selected?.uid === c.uid) ce.classList.add("selected");
+      if (ui.combo.some((x) => x.uid === c.uid)) ce.classList.add("combo");
+      if (active) ce.onclick = () => onHandClick(c);
+      hand.appendChild(ce);
+    }
+    if (!(self?.hand || []).length) hand.append(el("div", "stage-empty", self && !self.alive ? "(ur out!!)" : "(no cards)"));
+
+    const ctr = $("#controls"); ctr.innerHTML = "";
+    const hint = $("#hint");
+    if (active && ui.mode === "pick") {
+      hint.textContent = "YOUR TURN!! Click a card to use it.";
+      const pray = el("button", "btn", "🙏 Pray (draw 1)"); pray.onclick = () => ui.done({ type: "pray" });
+      const dis = el("button", "btn", "Discard & draw"); dis.onclick = () => { ui.mode = "discard"; renderGame(); };
+      ctr.append(pray, dis);
+    } else if (active && ui.mode === "target") {
+      hint.textContent = ui.selected.type === "weapon"
+        ? `Choose a target for ${ui.selected.name}. Click Combo add-on weapons to stack them, or click the card again to cancel.`
+        : `Choose a target for ${ui.selected.name} by clicking a player.`;
+      const cancel = el("button", "btn", "Cancel"); cancel.onclick = () => { ui.mode = "pick"; ui.selected = null; ui.combo = []; renderGame(); };
+      ctr.append(cancel);
+    } else if (active && ui.mode === "discard") {
+      hint.textContent = "Click a card to throw it away and draw a new one. This ends your turn.";
+      const cancel = el("button", "btn", "Cancel"); cancel.onclick = () => { ui.mode = "pick"; renderGame(); };
+      ctr.append(cancel);
+    } else {
+      const cur = viewPlayer(view.current);
+      hint.textContent = view.over ? "Game over." : self && !self.alive ? "You're out. Spectating…" : cur ? `${cur.name} is acting…` : "";
+    }
+  }
+
+  function showGameOver(msg) {
+    const box = openModal("Game Over");
+    box.append(el("div", "power-burst", "GAME OVER"), el("div", "modal-title", msg));
+    if (net.role === "host") {
+      const btn = el("button", "btn big", "Back to lobby");
+      btn.onclick = backToLobby;
+      box.append(btn);
+    } else {
+      box.append(el("div", "modal-sub blink", "Waiting 4 the host…"));
+    }
+  }
+
+  // =================================================================
+  //  Info pages (How 2 Play, Card List) + counter
+  // =================================================================
+  function openInfo(title) {
+    $("#info-modal").classList.remove("hidden");
+    const b = $("#info-box"); b.innerHTML = "";
+    b.append(winTitle(title, closeInfo));
+    return b;
+  }
+  function closeInfo() { $("#info-modal").classList.add("hidden"); }
+
+  function showRules() {
+    const b = openInfo("How 2 Play");
+    b.append(el("div", "info-text", `
+      <h3>The goal</h3>Be the last player (or team) standing! Your HP hits 0 = ur out.
+      <h3>Your turn</h3>You draw ${C.drawPerTurn} cards and get +${C.mpRegen} MP. Then do <b>ONE</b> thing:
+      <ul>
+        <li><b>Use a card</b>: attack with a ⚔ weapon, cast a 🔮 spell (costs MP) or use a 🧪 item.</li>
+        <li><b>Combo</b>: after picking a weapon, click <b>Combo add-on</b> weapons to stack their power!</li>
+        <li><b>🙏 Pray</b>: draw 1 card.</li>
+        <li><b>Discard &amp; draw</b>: swap a card u don't want.</li>
+      </ul>
+      <h3>Defending</h3>When someone attacks u, a popup shows what they hit u with. Pick 🛡 armor to block.
+      Armor with the <b>same element</b> as the attack blocks <b>double</b>. Only ✦ armor blocks spells. 💠 armor sends the attack right back!
+      <h3>Gold &amp; the merchant</h3>Sometimes a merchant shows up and sells cards. K.O. someone and u steal their gold!
+      <h3>Status effects</h3>${Object.values(STATUSES).map((s) => `${s.icon} ${esc(s.label)}`).join(" · ")}
+      <h3>Elements</h3>${Object.values(ELEMENTS).filter((e) => e.icon).map((e) => `${e.icon} ${esc(e.label)}`).join(" · ")}`));
+    const ok = el("button", "btn", "OK"); ok.onclick = closeInfo;
+    b.append(ok);
+  }
+
+  function showCardList() {
+    const b = openInfo(`Card List (${CARDS.length} cards)`);
+    const tabs = el("div", "tabs");
+    const list = el("div", "card-list");
+    const draw = (type) => {
+      list.innerHTML = "";
+      for (const c of CARDS.filter((c) => !type || c.type === type)) list.append(cardEl(c, true));
+      [...tabs.children].forEach((t) => t.classList.toggle("on", t.dataset.type === (type || "")));
+    };
+    for (const [label, type] of [["All", ""], ["Weapons", "weapon"], ["Armor", "armor"], ["Spells", "spell"], ["Items", "item"]]) {
+      const t = el("button", "btn small", label); t.dataset.type = type;
+      t.onclick = () => draw(type);
+      tabs.append(t);
+    }
+    b.append(tabs, list);
+    draw("");
+  }
+
+  function showCounter() { $("#hit-counter").textContent = String(+localStorage.getItem("rb-games") || 0).padStart(6, "0"); }
+  function bumpCounter() { localStorage.setItem("rb-games", (+localStorage.getItem("rb-games") || 0) + 1); showCounter(); }
+
+  // =================================================================
+  //  Wiring
+  // =================================================================
+  const nameInput = $("#name-input");
+  nameInput.value = localStorage.getItem("rb-name") || "";
+  const getName = () => {
+    const n = cleanName(nameInput.value);
+    if (!n) { setStartStatus("Enter your name first!!"); return null; }
+    localStorage.setItem("rb-name", n);
+    return n;
+  };
+  $("#host-btn").onclick = () => { const n = getName(); if (n) startHosting(n); };
+  $("#join-btn").onclick = () => { const n = getName(); if (n) joinGame(n, $("#code-input").value.trim().toUpperCase()); };
+  $("#code-input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#join-btn").click(); });
+  $("#add-bot").onclick = () => {
+    if (lobby.length >= MAX_PLAYERS) return setLobbyStatus("The room is full.");
+    const used = new Set(lobby.map((p) => p.name));
+    const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${nextId}`;
+    lobby.push({ id: nextId++, name, color: nextColor(), team: null, kind: "ai" });
+    broadcastLobby();
+  };
+  $("#start-btn").onclick = startGame;
+  $("#copy-code").onclick = () => { if (net.code) navigator.clipboard?.writeText(net.code); };
+  const link = (id, fn) => { $(id).onclick = (e) => { e.preventDefault(); fn(); }; };
+  link("#nav-home", () => window.scrollTo(0, 0));
+  link("#nav-top", () => window.scrollTo(0, 0));
+  link("#nav-rules", showRules);
+  link("#nav-cards", showCardList);
+  $("#info-modal").addEventListener("click", (e) => { if (e.target.id === "info-modal") closeInfo(); });
+  showCounter();
+  showScreen("start");
+})();
