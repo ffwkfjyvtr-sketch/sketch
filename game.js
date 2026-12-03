@@ -12,6 +12,7 @@
   const EFFECTS = window.EFFECTS;
   const DISEASES = window.DISEASES || {};
   const GUARDIANS = window.GUARDIANS || {};
+  const DEMONS = window.DEMONS || [];
 
   const ROOM_PREFIX = "sketch-v1-";
   const MAX_PLAYERS = 8;
@@ -139,6 +140,7 @@
       case "fine": return `Fine ${e.amount} gold`;
       case "slayGuardian": return "Kill their guardian";
       case "passCard": return "Give it to a random enemy";
+      case "cure": return e.cures === "all" ? "Cures all afflictions" : `Cures ${(e.cures || []).map((n) => (STATUSES[n] || DISEASES[n])?.label || n).join(", ")}`;
       case "selfDamage": return `You take ${e.amount} damage`;
       case "sell": return "Sell them one of your cards: they must pay its price";
       case "buy": return "See a random card in their hand and choose to buy it";
@@ -169,7 +171,9 @@
   // =================================================================
   //  HOST: game state & engine
   // =================================================================
-  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set() };
+  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set(), turnCount: 0, apocalypseAt: 0 };
+  // Host's lobby settings (sent to everyone in the lobby).
+  const settings = { apocalypseTurn: C.apocalypseTurn ?? 0 };
   let uid = 0;
 
   // Weighted random pick from a list of cards.
@@ -179,23 +183,55 @@
     for (const c of list) { r -= c.weight ?? 10; if (r <= 0) return c; }
     return list[0];
   }
-  function drawCard() {
-    // During the Apocalypse each new card may be a demon (cards marked demon: true).
-    const demons = CARDS.filter((c) => c.demon);
-    if (state.apocalypse && demons.length && Math.random() < (C.demonChance ?? 0.25)) return { ...weighted(demons), uid: ++uid };
-    const normal = CARDS.filter((c) => !c.demon);
-    return { ...weighted(normal.length ? normal : CARDS), uid: ++uid };
-  }
-  // The Apocalypse: Discard becomes Sacrifice and demons can be drawn.
+  function drawCard() { return { ...weighted(CARDS), uid: ++uid }; }
+
+  // ---- The Apocalypse (sudden death) ----
+  // Starts on the turn the host picked in the lobby. From then on every card a
+  // player receives may be a demon instead, and Discard becomes Sacrifice.
   function startApocalypse() {
     if (state.apocalypse) return;
     state.apocalypse = true;
-    log("☄️ The Apocalypse begins! Discard becomes Sacrifice.", "big");
+    log("☄️ The Apocalypse begins! Every card you receive might be a demon. Discard becomes Sacrifice.", "big");
+    sync();
+  }
+  // Roll for a demon: each demon has its own chance (in %), e.g. 7 + 5 + 3 + 5 + 5 = 25% in total.
+  function rollDemon() {
+    let r = Math.random() * 100;
+    for (const d of DEMONS) { r -= d.chance || 0; if (r < 0) return d; }
+    return null;
+  }
+  // A demon takes effect at once. Nothing can block or prevent it.
+  function resolveDemon(p, d) {
+    fx("status", { target: p.id, icon: d.icon });
+    log(`${d.icon} A ${esc(d.name)} appears before ${nm(p)}!`, "big");
+    if (d.damage) dealDamage(p, d.damage, null, d.name);
+    if (d.destroy && p.alive) {
+      const pool = [...p.hand.map((c) => ({ c, learned: false })), ...p.miracles.map((c) => ({ c, learned: true }))];
+      const gone = [];
+      for (let i = 0; i < d.destroy && pool.length; i++) {
+        const { c, learned } = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+        if (learned) p.miracles = p.miracles.filter((m) => m.uid !== c.uid); else removeCard(p, c);
+        gone.push(esc(cardName(c)));
+      }
+      log(gone.length ? `${nm(p)} loses ${gone.join(" and ")}!` : `${nm(p)} has nothing to lose.`);
+    }
+    if (d.boost && p.alive) {
+      const k = pick(["hp", "mp", "gold"]);
+      const cap = { hp: C.maxHP, mp: C.maxMP, gold: C.maxGold ?? 99 }[k];
+      const before = p[k]; p[k] = Math.min(cap, p[k] + d.boost);
+      log(`${nm(p)} gains ${p[k] - before} ${{ hp: "HP", mp: "MP", gold: "gold" }[k]}.`);
+    }
     sync();
   }
   // A card is given to a player. Dream: 50% chance it looks like a different
   // card (it still works as itself).
   function receive(p, c) {
+    // Apocalypse: the card may be a demon instead. It takes effect, then you
+    // receive another card (rolled again, so demons can chain).
+    if (state.apocalypse && p.alive) {
+      const d = rollDemon();
+      if (d) { resolveDemon(p, d); if (p.alive) give(p, 1); return; }
+    }
     delete c.disguise;
     if (hasStatusFlag(p, "dream") && Math.random() < 0.5) {
       const other = CARDS.filter((x) => x.id !== c.id);
@@ -240,7 +276,7 @@
 
   function snapshot(forId) {
     return {
-      round: state.round, over: state.over, apocalypse: state.apocalypse, current: state.current ? state.current.id : null,
+      round: state.round, over: state.over, apocalypse: state.apocalypse, turnCount: state.turnCount, apocalypseAt: state.apocalypseAt, current: state.current ? state.current.id : null,
       players: state.players.map((p) => ({
         id: p.id, name: p.name, color: p.color, team: p.team, kind: p.kind,
         hp: p.hp, mp: p.mp, gold: p.gold, status: { ...p.status }, disease: p.disease, guardian: p.guardian, alive: p.alive,
@@ -314,6 +350,17 @@
     if (!s || s === "disease") t.disease = null;
     if (s && s !== "disease") delete t.status[s]; else if (!s) t.status = {};
     log(`${nm(t)} is cleansed.`);
+  }
+  // Cure specific afflictions: statuses by name, and the disease only if it's at one of the listed stages.
+  function cure(t, names = []) {
+    if (names === "all") names = [...Object.keys(STATUSES).filter((k) => !STATUSES[k].good), ...Object.keys(DISEASES)];
+    const cured = [];
+    for (const n of names) {
+      if (STATUSES[n] && t.status[n]) { delete t.status[n]; cured.push(`${STATUSES[n].icon} ${STATUSES[n].label}`); }
+      if (DISEASES[n] && t.disease === n) { t.disease = null; cured.push(`${DISEASES[n].icon} ${DISEASES[n].label}`); }
+    }
+    log(cured.length ? `${nm(t)} is cured of ${cured.join(", ")}.` : `${nm(t)} had nothing to cure.`);
+    sync();
   }
   // Catch a disease. Catching one while already sick makes the current one worse.
   function infect(t, stage = "cold") {
@@ -585,7 +632,7 @@
   }
 
   const api = {
-    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard, receive,
+    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard, receive, cure,
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
     players: () => state.players,
@@ -766,17 +813,17 @@
     while (!state.over && id === state.gameId) {
       const p = state.players[state.turn];
       if (p.alive) {
+        // The Apocalypse begins on the chosen turn (counting every player's turn).
+        if (state.apocalypseAt && !state.apocalypse && state.turnCount + 1 >= state.apocalypseAt) startApocalypse();
         state.current = p;
         sync();
         await playTurn(p);
+        state.turnCount++;
         if (checkWin()) break;
         if (await guardiansReact(p)) break;
       }
       state.turn = (state.turn + 1) % n;
-      if (state.turn === 0) {
-        state.round++;
-        if (C.apocalypseRound && state.round >= C.apocalypseRound) startApocalypse();
-      }
+      if (state.turn === 0) state.round++;
     }
   }
 
@@ -790,9 +837,11 @@
       id: b.id, name: b.name, color: b.color, team: b.team, kind: b.kind, conn: b.conn || null,
       hp: C.startHP, mp: C.startMP, gold: C.startGold, hand: [], miracles: [], status: {}, disease: null, guardian: null, alive: true,
     }));
+    state.apocalypse = false; // reset before dealing, so starting hands are never demons
     state.players.forEach((p) => give(p, C.startHand));
     state.turn = Math.floor(Math.random() * state.players.length);
     state.round = 1; state.over = false; state.current = null; state.running = true; state.apocalypse = false; state.retiredGuardians = new Set();
+    state.turnCount = 0; state.apocalypseAt = settings.apocalypseTurn || 0;
     broadcast({ t: "start" });
     onGameStart();
     log("A new brawl begins!", "big");
@@ -874,10 +923,10 @@
     const heals = usable.filter((c) => cardTarget(c) === "self" && healAmount(c) > 0).sort((a, b) => healAmount(b) - healAmount(a));
     if (p.hp < C.startHP * 0.45 && heals.length) return use(heals[0]);
 
-    if (p.status.poison || p.status.curse || p.status.fog) {
-      const cure = usable.find((c) => (c.effects || []).some((e) => e.kind === "cleanse" && (!e.status || p.status[e.status])));
-      if (cure) return use(cure);
-    }
+    const helps = (e) => (e.kind === "cleanse" && (!e.status || p.status[e.status]) && (p.status.poison || p.status.curse || p.status.fog || p.disease))
+      || (e.kind === "cure" && (e.cures === "all" ? Object.keys(p.status).some((k) => !STATUSES[k]?.good) || p.disease : (e.cures || []).some((n) => p.status[n] || p.disease === n)));
+    const remedy = usable.find((c) => cardTarget(c) === "self" && (c.effects || []).some(helps));
+    if (remedy) return use(remedy);
 
     const offensive = usable.filter((c) => cardTarget(c) !== "self" && (!c.needsGuardian || enemies.some((e) => e.guardian)))
       .sort((a, b) => offenseScore(b) - offenseScore(a));
@@ -930,7 +979,7 @@
   function broadcast(msg) { if (net.role === "host") for (const p of lobby) if (p.kind === "remote") send(p.conn, msg); }
   const lobbyView = () => lobby.map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, kind: p.kind }));
   function broadcastLobby() {
-    broadcast({ t: "lobby", players: lobbyView(), code: net.code });
+    broadcast({ t: "lobby", players: lobbyView(), code: net.code, settings });
     renderLobby(lobbyView());
   }
   function nextColor() { return COLORS.find((c) => !lobby.some((p) => p.color === c)) || pick(COLORS); }
@@ -1058,6 +1107,7 @@
         resetUi(); hideModal(); setStartStatus(msg.reason); showScreen("start"); break;
       case "lobby":
         net.code = msg.code; net.lobbyPlayers = msg.players;
+        if (msg.settings) Object.assign(settings, msg.settings);
         resetUi(); hideModal(); showScreen("lobby"); renderLobby(msg.players); break;
       case "start": onGameStart(); break;
       case "state": view = msg.s; renderGame(); break;
@@ -1370,6 +1420,7 @@
   function showScreen(name) {
     for (const s of ["start", "lobby", "game"]) $(`#${s}-screen`).classList.toggle("hidden", s !== name);
     $("#room-badge").textContent = net.code && name !== "start" ? `ROOM: ${net.code}` : "";
+    if (name !== "game") document.body.classList.remove("apocalypse");
     $("#fake-loader").classList.toggle("hidden", name === "game"); // joke loader goes away once the battle starts
   }
   function winTitle(title, onClose) {
@@ -1410,6 +1461,10 @@
 
   function renderLobby(players) {
     const isHost = net.role === "host";
+    const apoc = $("#apoc-select");
+    apoc.value = String(settings.apocalypseTurn || 0);
+    apoc.disabled = !isHost;
+    apoc.onchange = () => { settings.apocalypseTurn = +apoc.value; broadcastLobby(); };
     $("#room-code").textContent = net.code || (isHost ? "…" : "");
     $("#lobby-host-controls").classList.toggle("hidden", !isHost);
     $("#lobby-wait").classList.toggle("hidden", isHost);
@@ -1684,6 +1739,10 @@
 
   function renderGame() {
     if (!view) return;
+    document.body.classList.toggle("apocalypse", !!view.apocalypse); // the background turns red
+    const left = view.apocalypseAt ? view.apocalypseAt - (view.turnCount + 1) : null;
+    $("#room-badge").textContent = [net.code && `ROOM: ${net.code}`, `TURN ${view.turnCount + 1}`,
+      view.apocalypse ? "☄️ APOCALYPSE" : left != null ? `☄️ in ${left} turn${left === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
     const self = me();
     // New turn: wipe the last fight off the battlefield.
     const tk = `${view.round}:${view.current}`;
@@ -1844,6 +1903,10 @@
       Every time u take damage it has a ${Math.round((C.guardianLeaveChance ?? 0.1) * 100)}% chance to leave. It has no HP and can't take hits for u.
       Each guardian is unique: nobody else can summon one that's already attached, and if its owner is eliminated it's gone for the rest of the game.
       Its attacks can be blocked and reflected like normal attacks (a reflected move hits its owner).
+      <h3>☄️ The Apocalypse</h3>Sudden death so long games end. The host sets it in the lobby: off, or starting on turn 1, 50, 75, 100 or 150
+      (every player's turn counts). When it begins the background turns red and Discard becomes Sacrifice (throw cards away, draw as many new ones).
+      Every card u receive has a 25% chance to be a demon instead. A demon hits u at once and nothing can block it, then u get another card (which can be a demon too):
+      <ul>${DEMONS.map((d) => `<li>${d.icon} <b>${esc(d.name)}</b> (${d.chance}%): ${esc(d.desc || "")}</li>`).join("")}</ul>
       <h3>Gold &amp; the merchant</h3>Sometimes a merchant shows up and sells cards. K.O. someone and u steal their gold!
       <h3>Status effects</h3>${Object.values(STATUSES).map((s) => `${s.icon} ${esc(s.label)}`).join(" · ")}
       <ul>
@@ -1888,6 +1951,8 @@
       if (e.kind === "disease") explain(DISEASES[e.stage || "cold"], e.stage || "cold");
       if (e.kind === "cleanse" && e.status && STATUSES[e.status]) explain(STATUSES[e.status], e.status);
       if (e.kind === "cleanse" && !e.status) lines.push("Cleanse: removes all statuses and diseases.");
+      if (e.kind === "cure" && e.cures === "all") lines.push("Removes every harmful status and any disease.");
+      else if (e.kind === "cure") for (const n of e.cures || []) explain(STATUSES[n] || DISEASES[n], n);
       if (e.chance != null) lines.push(`${Math.round(e.chance * 100)}% chance to land (always, on a target with Dark Cloud).`);
     }
     if (hitLine) lines.push(hitLine);

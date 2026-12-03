@@ -19,8 +19,7 @@ window.GAME_CONFIG = {
   maxHand: 18,           // casting a miracle gives a card unless your hand is at this size
   maxMiracles: 6,        // learned miracles you can know; learning one more forgets the oldest
   diseaseWorsenChance: 0.05, // chance per turn that a disease gets worse on its own
-  apocalypseRound: 0,    // round the Apocalypse starts (0 = never; cards can also start it with api.startApocalypse())
-  demonChance: 0.25,     // during the Apocalypse, chance each new card is a demon (cards marked demon: true)
+  apocalypseTurn: 0,     // default lobby setting: turn the Apocalypse starts (0 = off; the host picks 1/50/75/100/150 in the lobby)
   guardianActChance: 0.25,  // after each enemy turn, chance a guardian acts on its own
   guardianLeaveChance: 0.1, // each time its owner takes damage, chance the guardian leaves
   guardianMoveOdds: [30, 25, 20, 15, 10], // how often a guardian picks its 1st..5th move
@@ -69,7 +68,7 @@ window.ELEMENTS = {
 //   blocksSpells: true  -> they can't cast spells
 window.STATUSES = {
   poison: { icon: "☠️", label: "Poison", desc: "Takes 2 damage at the start of each turn.", onTurnStart: (p, api) => api.dealDamage(p, 2, null, "poison") },
-  regen:  { icon: "💚", label: "Regen",  desc: "Heals 3 HP at the start of each turn.", onTurnStart: (p, api) => api.heal(p, 3) },
+  regen:  { icon: "💚", label: "Regen", good: true, desc: "Heals 3 HP at the start of each turn.", onTurnStart: (p, api) => api.heal(p, 3) },
   curse:  { icon: "🕯️", label: "Cursed", desc: "Can't cast miracles.", blocksSpells: true },
   fog:    { icon: "🌫️", label: "Fog", desc: "Can't see other players. Cards they use on an enemy hit a random player.", misdirect: true, blind: true }, // can't see other players; cards used on an enemy hit a random player
   flash:  { icon: "⚡", label: "Flash", desc: "Can use only one card when defending.", oneDefense: true },  // only one card (armor or miracle) when defending
@@ -108,6 +107,7 @@ window.EFFECTS = {
   buy:        (api, u, t, e) => api.buy(u, t),     // reveal a random card of theirs and maybe buy it
   summon:     (api, u, t, e) => api.summon(t, e.guardian || "random"), // { kind: "summon", guardian: "id" | "random" }
   fine:       (api, u, t, e) => api.fine(u, t, e.amount),              // they pay (gold, then MP, then HP), you receive
+  cure:       (api, u, t, e) => api.cure(t, e.cures),                  // { kind: "cure", cures: ["fog", "cold", ...] } or cures: "all" (every harmful status + disease)
   passCard:   (api, u, t, e, card) => api.passCard(u, t, card),        // the played card goes into the target's hand
   slayGuardian: (api, u, t, e) => api.slayGuardian(u, t),             // kill the target's guardian (it can be summoned again later)
   selfDamage: (api, u, t, e) => api.dealDamage(u, e.amount, u, e.reason || "recoil"), // the user takes damage
@@ -138,7 +138,7 @@ window.EFFECTS = {
 // Optional on armor: neutralize: true (when used to defend, the attack loses its element).
 // Optional on any card: needsGuardian: true (can only target a player who has a guardian).
 // Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
-//                       demon: true (only drawn during the Apocalypse, see demonChance).
+//
 //
 // weapon: power, element, target ("enemy" | "all_enemies"),
 //         pierce (ignores armor), onHit {status, turns, chance} (status can also be a disease stage, e.g. "cold"),
@@ -188,6 +188,20 @@ window.GUARDIANS = {
   ] },
 };
 
+// ---------- Demons (the Apocalypse) ----------
+// During the Apocalypse every card a player receives may be a demon instead,
+// each with its own chance (in %). A demon takes effect at once and can't be
+// blocked; then the player receives another card (rolled again).
+//   damage: N   unblockable damage     destroy: N  destroys N random cards / learned miracles
+//   boost: N    +N to a random stat (HP, MP or gold)
+window.DEMONS = [
+  { id: "small",  name: "Small Demon",  icon: "👿", chance: 7, damage: 10, desc: "10 damage" },
+  { id: "medium", name: "Medium Demon", icon: "👹", chance: 5, damage: 20, desc: "20 damage" },
+  { id: "great",  name: "Great Demon",  icon: "👺", chance: 3, damage: 30, desc: "30 damage" },
+  { id: "imp",    name: "Imp",          icon: "🦇", chance: 5, destroy: 2, desc: "Destroys 2 of your cards or learned miracles" },
+  { id: "sprite", name: "Lucky Sprite", icon: "🧚", chance: 5, boost: 10, desc: "+10 to a random stat (HP, MP or gold)" },
+];
+
 window.CARDS = [
   // ----- Weapons -----
   { id: "dagger",    name: "Rusty Dagger",   type: "weapon", power: 3, element: "none",  weight: 12, price: 3, addon: true, art: "🗡️" },
@@ -221,6 +235,8 @@ window.CARDS = [
   { id: "coralknife",  name: "Coral Knife",      type: "weapon", power: 3,  element: "water", weight: 5, price: 3 },
   { id: "trident",     name: "Tide Trident",     type: "weapon", power: 6,  element: "water", weight: 4, price: 4 },
   { id: "thornspear",  name: "Thorn Spear",      type: "weapon", power: 6,  element: "wood",  weight: 4, price: 4 },
+  { id: "dreamhammer", name: "Dream Hammer",   type: "weapon", power: 4,  element: "wood",  weight: 3, price: 15,
+    onHit: { status: "dream", turns: 3 } },
   { id: "granitefist", name: "Granite Gauntlet", type: "weapon", power: 4,  element: "earth", weight: 4, price: 3 },
   { id: "glowstaff",   name: "Glow Staff",       type: "weapon", power: 4,  element: "light", weight: 2, price: 5 },
 
@@ -321,6 +337,10 @@ window.CARDS = [
     effects: [{ kind: "steal_card", amount: 1 }], desc: "Grab it at random!" },
   { id: "scroll",    name: "Scroll of Insight", type: "item", target: "self", weight: 4, price: 5,
     effects: [{ kind: "draw", amount: 3 }] },
+  { id: "smileshell", name: "Smile Shell",    type: "item", target: "self",  weight: 4,  price: 5,
+    effects: [{ kind: "cure", cures: ["fog", "flash", "cold", "fever"] }] },
+  { id: "heartshell", name: "Heart Shell",    type: "item", target: "self",  weight: 2,  price: 15,
+    effects: [{ kind: "cure", cures: "all" }] },
   { id: "antidote",  name: "Antidote",       type: "item", target: "self",  weight: 4,  price: 3,
     effects: [{ kind: "cleanse", status: "poison" }], desc: "Cure poison." },
 ];

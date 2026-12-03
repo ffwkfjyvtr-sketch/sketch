@@ -338,6 +338,16 @@
     thornspear: (s) => BG.grove(s) + T(48, 44, 28, 1.15, O.spear("#86efac"))
       + `<path d="M34 64Q42 52 40 44Q38 38 46 32" stroke="#166534" stroke-width="1.4" fill="none"/>
          <g fill="#166534"><path d="M38 50l-3 -2l1 3z"/><path d="M42 40l3 -2l-1 3z"/></g>`,
+    dreamhammer: (s) => sky("#0b0a24", "#2b2766", "#5b4f9e") + stars(s, 20, "#e0e7ff", 60) + T(76, 16, 0, 0.55, O.moon(10, "#fef3c7"))
+      + glow(46, 40, 16, "#c4b5fd", 0.45)
+      + T(46, 44, -30, 1.2, `
+          <path d="M-1.6 24V-4H1.6V24Z" fill="#a16207" ${ink}/>
+          <rect x="-12" y="-16" width="24" height="12" rx="3" fill="#b7791f" ${ink}/>
+          <rect x="-12" y="-16" width="5" height="12" rx="2" fill="#86efac" opacity=".75"/>
+          <rect x="7" y="-16" width="5" height="12" rx="2" fill="#86efac" opacity=".75"/>
+          <path d="M-6-13H5" stroke="#fde68a" stroke-width="1" opacity=".7"/>`)
+      + `<g fill="#e9d5ff" font-family="Georgia, serif" font-weight="bold" opacity=".9">
+           <text x="64" y="40" font-size="9">z</text><text x="71" y="32" font-size="7">z</text><text x="77" y="25" font-size="5">z</text></g>`,
     granitefist: (s) => BG.dune(s) + `<path d="M0 66H100V80H0Z" fill="#3a2a1a" opacity=".6"/>`
       + T(50, 44, -10, 1.15, O.hand("#78716c"))
       + `<g stroke="#44403c" stroke-width=".7" fill="none"><path d="M44 36L48 42L45 48"/><path d="M54 30L56 38"/></g>`,
@@ -377,6 +387,26 @@
          <path d="M44 30L56 40" stroke="#fff" stroke-width=".8" opacity=".7"/>
          <path d="M62 40L98 36M62 40L98 44" stroke="#fafafa" stroke-width="3" opacity=".9" filter="url(#rb-glow)"/>`
       + glow(62, 40, 8, "#ffffff", 0.6),
+
+    // Smile Shell: a pink scallop shell with a little smile, on a sunny beach.
+    smileshell: (s) => sky("#7dd3fc", "#bae6fd", "#fde68a") + glow(78, 16, 10, "#fff7c2", 0.9) + disc(78, 16, 5, "#fffbe6")
+      + `<path d="M0 66Q25 60 50 64T100 62V80H0Z" fill="#f5d9a6"/><path d="M0 60Q25 54 50 58T100 56" stroke="#e0f2fe" stroke-width="2" fill="none" opacity=".8"/>`
+      + T(48, 44, 0, 1.25, `
+          <path d="M0 14L-16-4Q-14-16 0-18Q14-16 16-4Z" fill="#f9a8d4" ${ink}/>
+          <path d="M0 14L-11-12M0 14L-5-17M0 14L5-17M0 14L11-12" stroke="#db2777" stroke-width=".8" opacity=".7"/>
+          <path d="M-5 14H5L3 18H-3Z" fill="#f472b6" ${ink}/>
+          <circle cx="-5" cy="-6" r="1.1" fill="#3b0a24"/><circle cx="5" cy="-6" r="1.1" fill="#3b0a24"/>
+          <path d="M-5-1Q0 4 5-1" stroke="#3b0a24" stroke-width="1.1" fill="none" stroke-linecap="round"/>`)
+      + `<g fill="#fff" opacity=".9"><path d="M28 30l1 -3l1 3l3 1l-3 1l-1 3l-1 -3l-3 -1z"/><path d="M68 40l.8 -2l.8 2l2 .8l-2 .8l-.8 2l-.8 -2l-2 -.8z"/></g>`,
+
+    // Heart Shell: a glowing heart-shaped shell in a moonlit tide pool.
+    heartshell: (s) => sky("#140a24", "#3b1d5c", "#7a3f8f") + stars(s, 16, "#fce7f3", 50)
+      + `<path d="M0 64Q25 58 50 62T100 60V80H0Z" fill="#2a1240"/><path d="M8 66Q30 62 50 65T92 64" stroke="#f0abfc" stroke-width="1" fill="none" opacity=".5"/>`
+      + glow(50, 40, 20, "#f9a8d4", 0.7) + rays(50, 40, 12, 28, "#fbcfe8", 0.2)
+      + T(50, 42, 0, 1.25, `
+          <path d="M0 14C-18 2-14-14-4-12Q-1-11 0-7Q1-11 4-12C14-14 18 2 0 14Z" fill="#fbcfe8" ${ink}/>
+          <path d="M0 13L-9-9M0 13L-3-11M0 13L3-11M0 13L9-9" stroke="#ec4899" stroke-width=".8" opacity=".7"/>
+          <path d="M-8-8Q-11-4-8 0" stroke="#fff" stroke-width="1.3" opacity=".7" fill="none"/>`),
 
     // ---- HP / MP restoratives ----
     bandage: (s) => BG.market(s) + T(48, 44, -15, 1.2, `
