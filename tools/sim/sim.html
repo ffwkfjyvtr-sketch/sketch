@@ -1,0 +1,128 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>sim</title></head>
+<body>
+<pre id="out">running</pre>
+<!-- Sketch balance simulator. Start it with run.sh (see tools/sim/README.md); it needs server.py, not GitHub Pages. -->
+<script>
+const ROOT = "/game/";
+const Q = new URLSearchParams(location.search);
+const GAMES = +(Q.get("games") || 200);
+const APOC = +(Q.get("apoc") || 0);
+const post = (path, o) => { const x = new XMLHttpRequest(); x.open("POST", path, false); x.send(JSON.stringify(o, null, 1)); };
+const read = (f) => { const x = new XMLHttpRequest(); x.open("GET", ROOT + f + "?" + Math.random(), false); x.send(); if (x.status !== 200) throw new Error("load " + f); return x.responseText; };
+const errors = [];
+window.addEventListener("error", (e) => errors.push(String(e.message) + " @" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => errors.push("rejection: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+const realTimeout = window.setTimeout.bind(window);
+window.setTimeout = (fn, ms, ...a) => realTimeout(fn, 0, ...a);
+window.localStorage.setItem("sketch-volume", "0");
+window.AudioContext = undefined; window.webkitAudioContext = undefined;
+
+const html = read("index.html");
+const body = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("</body>")).replace(/<script[\s\S]*?<\/script>/g, "");
+const holder = document.createElement("div"); holder.innerHTML = body; document.body.appendChild(holder);
+(0, eval)(read("cards.js"));
+try { (0, eval)(read("art.js")); } catch (e) {}
+try { (0, eval)(read("sfx.js")); } catch (e) {}
+
+const S = window.SIM = {
+  draws: {}, plays: {}, prays: 0, praysForced: 0, discards: 0, uses: 0, turns: 0, blocks: 0, blockedFully: 0, attacks: 0,
+  attackPower: 0, attackBlock: 0, dmg: 0, dmgBy: {}, healed: 0, healBy: {}, hand: [], mp: [], gold: [], hp: [],
+  mpStarved: 0, miracleTurns: 0, guardianActs: 0, kos: 0, useType: {},
+};
+const inc = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
+let curCard = null;
+window.__onDraw = (c) => inc(S.draws, c.id);
+window.__onUse = (p, card, extras) => { curCard = card.id; inc(S.plays, card.id); inc(S.useType, card.type); for (const x of extras) inc(S.plays, x.id); };
+window.__onTurn = (p) => {
+  curCard = null;
+  S.turns++; S.hand.push(p.hand.length); S.mp.push(p.mp); S.gold.push(p.gold); S.hp.push(p.hp);
+  const miracles = p.hand.filter((c) => c.type === "spell");
+  if (miracles.length) { S.miracleTurns++; if (!miracles.some((c) => (c.mpCost || 0) <= p.mp)) S.mpStarved++; }
+};
+window.__onAction = (p, a) => { if (!a || a.type === "pray") S.prays++; else if (a.type === "discard") S.discards++; else S.uses++; };
+window.__onDefend = (power, block, n) => { if (n) inc(S.plays, "_armorDefends"); S.attacks++; S.attackPower += power; S.attackBlock += Math.min(block, power); if (n) S.blocks++; if (n && block >= power) S.blockedFully++; };
+window.__onDmg = (t, amt, reason) => { if (!t.alive || amt <= 0) return; amt = Math.min(amt, t.hp); S.dmg += amt; inc(S.dmgBy, reason || curCard || "?", amt); };
+window.__onHeal = (t, n) => { if (!t.alive || n <= 0) return; const real = Math.min(n, (window.GAME_CONFIG.maxHP) - t.hp); S.healed += real; inc(S.healBy, curCard || "status/other", real); };
+window.__onKill = () => S.kos++;
+
+let src = read("game.js");
+const patch = (from, to) => { if (!src.includes(from)) throw new Error("patch not found: " + from.slice(0, 60)); src = src.replace(from, to); };
+patch("function drawCard() { return { ...weighted(CARDS), uid: ++uid }; }",
+      "function drawCard() { const c = { ...weighted(CARDS), uid: ++uid }; window.__onDraw(c); return c; }");
+patch("  async function useCard(p, card, targets, extras = [], opts = {}) {",
+      "  async function useCard(p, card, targets, extras = [], opts = {}) { if (!opts.free) window.__onUse(p, card, extras);");
+patch("  async function playTurn(p) {", "  async function playTurn(p) { window.__onTurn(p); if (state.turnCount > 1000) { state.over = true; window.__timeout = true; return; }");
+patch("  async function doAction(p, a) {", "  async function doAction(p, a) { window.__onAction(p, a);");
+patch("    let block = 0;\n    for (const a of chosen) { block += armorValue(a); removeCard(def, a); }",
+      "    let block = 0;\n    for (const a of chosen) { block += armorValue(a); removeCard(def, a); }\n    window.__onDefend(power, block + guards.reduce((s, g) => s + (g.guard.defense || 0), 0), chosen.length + guards.length);");
+patch("  function dealDamage(t, amount, source, reason = \"\") {", "  function dealDamage(t, amount, source, reason = \"\") { window.__onDmg(t, amount, reason);");
+patch("  function heal(t, n) {", "  function heal(t, n) { window.__onHeal(t, n);");
+patch("  function kill(t, src) {", "  function kill(t, src) { window.__onKill(t, src);");
+patch("  async function guardianAct(owner) {", "  async function guardianAct(owner) { window.SIM.guardianActs++;");
+patch("  function log(msg, cls = \"\") {", "  function log(msg, cls = \"\") { return;");
+patch("  function fx(kind, data) {", "  function fx(kind, data) { return;");
+patch("  function sync() {", "  function sync() { return;");
+patch('  showScreen("start");\n})();', '  showScreen("start");\n  window.__T = { state, startGame, setLobby: (l) => { lobby = l; }, settings };\n})();');
+(0, eval)(src);
+
+const formats = [
+  { name: "1v1", teams: [null, null] },
+  { name: "3 FFA", teams: [null, null, null] },
+  { name: "4 FFA", teams: [null, null, null, null] },
+  { name: "2v2", teams: [1, 1, 2, 2] },
+];
+const results = [];
+const names = ["Bram", "Syl", "Oro", "Vex"], colors = ["#0284c7", "#dc2626", "#16a34a", "#ca8a04"];
+function playOne(g) {
+  return new Promise((resolve) => {
+    const f = formats[g % formats.length];
+    window.__timeout = false;
+    window.__T.settings.apocalypseTurn = APOC;
+    window.__T.setLobby(f.teams.map((team, i) => ({ id: 100 + i, name: names[i], color: colors[i], team, kind: "ai" })));
+    window.__T.startGame();
+    const st = window.__T.state;
+    const firstId = st.players[st.turn].id;
+    const t0 = performance.now();
+    const poll = () => {
+      if (st.over || performance.now() - t0 > 60000) {
+        const alive = st.players.filter((p) => p.alive);
+        results.push({ format: f.name, turns: st.turnCount, rounds: st.round, timeout: !!window.__timeout || !st.over,
+          firstWon: alive.some((p) => p.id === firstId), draw: alive.length === 0 });
+        st.over = true;
+        return realTimeout(resolve, 0);
+      }
+      realTimeout(poll, 1);
+    };
+    poll();
+  });
+}
+(async () => {
+  const t0 = performance.now();
+  try { for (let g = 0; g < GAMES; g++) { await playOne(g); if (g % 20 === 19) post("/progress", { done: g + 1, secs: (performance.now() - t0) / 1000 }); } }
+  catch (e) { errors.push("runner: " + e.stack); }
+  const avg = (a) => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : 0;
+  const pct = (a, n) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length * n)] ?? 0; };
+  const byFormat = {};
+  for (const r of results) (byFormat[r.format] = byFormat[r.format] || []).push(r);
+  const fmt = Object.fromEntries(Object.entries(byFormat).map(([k, rs]) => [k, {
+    games: rs.length, avgTurns: avg(rs.map((r) => r.turns)), median: pct(rs.map((r) => r.turns), 0.5), p90: pct(rs.map((r) => r.turns), 0.9),
+    max: Math.max(...rs.map((r) => r.turns)), timeouts: rs.filter((r) => r.timeout).length, firstWins: rs.filter((r) => r.firstWon).length, draws: rs.filter((r) => r.draw).length,
+  }]));
+  const cards = window.CARDS.map((c) => ({ id: c.id, type: c.type, w: c.weight ?? 10, drawn: S.draws[c.id] || 0, played: S.plays[c.id] || 0 }));
+  for (const c of cards) c.playRate = c.drawn ? +(c.played / c.drawn).toFixed(2) : null;
+  const top = (o, n = 15) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
+  post("/done", {
+    secs: +((performance.now() - t0) / 1000).toFixed(1), games: results.length, errors: [...new Set(errors)].slice(0, 15),
+    overallAvgTurns: avg(results.map((r) => r.turns)), formats: fmt,
+    perTurn: { avgHand: avg(S.hand), p90Hand: pct(S.hand, 0.9), avgMP: avg(S.mp), avgGold: avg(S.gold), avgHP: avg(S.hp) },
+    actions: { turns: S.turns, prayRate: +(S.prays / S.turns).toFixed(3), discardRate: +(S.discards / S.turns).toFixed(3), useRate: +(S.uses / S.turns).toFixed(3), useType: S.useType,
+      attacksPerTurn: +(S.attacks / S.turns).toFixed(2), avgAttackPower: +(S.attackPower / S.attacks).toFixed(2), avgBlocked: +(S.attackBlock / S.attacks).toFixed(2),
+      blockedSomething: +(S.blocks / S.attacks).toFixed(2), blockedFully: +(S.blockedFully / S.attacks).toFixed(2),
+      dmgPerTurn: +(S.dmg / S.turns).toFixed(2), healPerTurn: +(S.healed / S.turns).toFixed(2), mpStarvedShare: +(S.mpStarved / Math.max(1, S.miracleTurns)).toFixed(2), guardianActs: S.guardianActs, kos: S.kos },
+    dmgBy: top(S.dmgBy), healBy: top(S.healBy),
+    lowPlay: cards.filter((c) => c.drawn > 30).sort((a, b) => a.playRate - b.playRate).slice(0, 15),
+  });
+})();
+</script>
+</body></html>

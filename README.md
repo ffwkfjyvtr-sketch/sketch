@@ -71,3 +71,7 @@ Each card's painting is drawn in `art.js`. Every card has its own scene, listed 
 
 ## Settings
 In `GAME_CONFIG` (at the top of `cards.js`) you can change starting HP, MP and gold, hand size, how many cards replace each used card, optional extra draws per turn and bot names. Teams are chosen in the lobby.
+
+## Balance simulator
+
+`tools/sim/` plays lots of all-bot games headless and reports game length, damage, healing and card usage. Run `bash tools/sim/run.sh 400`; see `tools/sim/README.md`.
