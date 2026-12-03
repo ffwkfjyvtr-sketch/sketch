@@ -13,12 +13,15 @@ window.GAME_CONFIG = {
   mpRegen: 1,            // MP gained at the start of each of your turns
   startGold: 10,
   startHand: 7,          // cards dealt at the start
-  drawPerTurn: 2,        // cards drawn at the start of each turn
+  drawPerUsedCard: 1,    // base rule: every card you use (incl. combo add-ons and armor) is replaced
+  drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
   maxHand: 10,
   merchantChance: 0.18,  // chance a merchant visits at the start of a turn
   merchantOffers: 3,
   aiDelay: 700,          // ms the AI "thinks"
   fxDelay: 900,          // ms a played card stays in focus before it resolves
+  blockShowTime: 2200,   // ms the battlefield stays up after someone blocks with armor
+  hitShowTime: 900,      // ms it stays up after an unblocked hit
   players: [
     // Players, bots and teams are set up in the lobby. The non-human names
     // below are used as bot names.

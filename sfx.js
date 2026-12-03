@@ -2,6 +2,7 @@
 //  SKETCH — SOUND EFFECTS
 //  Tiny click sounds made on the fly with Web Audio (no sound files).
 //  Cards: a soft paper flick. Buttons: a crisp mechanical switch click.
+//  Hits: a whip crack.
 // =====================================================================
 (function () {
   // Volume 0..1, set with the slider in the footer and remembered between visits.
@@ -72,6 +73,48 @@
     tick(a, t + 0.045, 5200, 0.12 * level, 0.012);
   }
 
+  // One short burst of filtered noise (building block for the slap).
+  function burst(a, t, type, freq, q, gain, len) {
+    const src = a.createBufferSource(); src.buffer = noise;
+    const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.001);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(f).connect(g).connect(master);
+    src.start(t, Math.random() * 0.4); src.stop(t + len + 0.01);
+  }
+
+  // Whip crack: a quick rising swish as the whip comes in, then a very
+  // sharp, loud crack with a bright little tail and a low snap under it.
+  // amount = damage taken; bigger hits are a bit louder.
+  function hitSound(amount = 5) {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime;
+    const level = Math.min(1, 0.7 + amount / 30); // every hit clearly audible, big ones louder
+    const p = 0.9 + Math.random() * 0.2; // every crack a little different
+
+    // swish: filtered noise sweeping upward and getting louder
+    const sw = 0.07;
+    const src = a.createBufferSource(); src.buffer = noise;
+    const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(450 * p, t);
+    bp.frequency.exponentialRampToValueAtTime(3200 * p, t + sw);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2 * level, t + sw);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + sw + 0.01);
+    src.connect(bp).connect(g).connect(master);
+    src.start(t, Math.random() * 0.3); src.stop(t + sw + 0.02);
+
+    // crack
+    const c = t + sw;
+    burst(a, c, "highpass", 1300 * p, 0.7, 1.0 * level, 0.028);        // the crack itself
+    burst(a, c, "bandpass", 3600 * p, 0.9, 0.28 * level, 0.09);         // bright tail
+    burst(a, c, "lowpass", 320, 0.7, 0.3 * level, 0.02);                // low snap
+  }
+
   // One listener for the whole page decides which sound fits the click.
   document.addEventListener("click", (e) => {
     const t = e.target;
@@ -106,5 +149,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hookSlider);
   else hookSlider();
 
-  window.SFX = { cardSound, buttonSound, setVolume };
+  window.SFX = { cardSound, buttonSound, hitSound, setVolume };
 })();

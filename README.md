@@ -19,7 +19,8 @@ If a friend can't connect, it's usually a strict network such as some school, wo
 
 ## How to play
 - Everyone starts with HP, MP and gold, plus a hand of cards. When your HP hits 0, you're out. The last player or team standing wins.
-- Each turn you draw cards, gain 1 MP, and then do **one** of these:
+- Every card you use (including combo add-ons and the armor you block with) is replaced with a new one.
+- Each turn you gain 1 MP, and then do **one** of these:
   - **Use a card**: attack with a weapon, cast a spell (costs MP), or use an item.
   - **Combo**: after picking a weapon, click any **Combo add-on** weapons to stack their power onto it.
   - **🙏 Pray**: draw 1 card.
@@ -62,4 +63,4 @@ Each card's painting is drawn in `art.js`. Every card has its own scene, listed 
 - **Status**: add an entry to `STATUSES`. It can use `onTurnStart(player, api)`, `skipTurn`, `blocksSpells` or `misdirect`.
 
 ## Settings
-In `GAME_CONFIG` (at the top of `cards.js`) you can change starting HP, MP and gold, hand size, draws per turn, merchant chance and bot names. Teams are chosen in the lobby.
+In `GAME_CONFIG` (at the top of `cards.js`) you can change starting HP, MP and gold, hand size, how many cards replace each used card, optional extra draws per turn, merchant chance and bot names. Teams are chosen in the lobby.

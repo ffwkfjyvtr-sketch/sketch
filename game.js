@@ -34,6 +34,12 @@
   // "self" buffs go to you by default but may be handed to a teammate instead.
   const allowsChosenTarget = (c) => needsChosenTarget(c) || cardTarget(c) === "self";
   const comboPower = (main, extras) => [main, ...extras].reduce((s, c) => s + (c.power || 0), 0);
+  // A combo's element: the main weapon's, overridden by the last add-on that has one ("Makes the attack Fire").
+  function comboElement(main, extras) {
+    let element = main.element || "none";
+    for (const x of extras) if (x.element && x.element !== "none") element = x.element;
+    return element;
+  }
   function canUse(p, c) {
     if (c.type === "armor") return false;
     if (c.type === "spell") return p.mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells");
@@ -100,6 +106,8 @@
     return { ...CARDS[0], uid: ++uid };
   }
   function give(p, n) { for (let i = 0; i < n && p.hand.length < C.maxHand; i++) p.hand.push(drawCard()); }
+  // Base draw rule: for every card used, draw a new one.
+  function replaceUsed(p, n) { if (p.alive && n > 0) give(p, n * (C.drawPerUsedCard ?? 1)); }
   function removeCard(p, card) { const i = p.hand.findIndex((c) => c.uid === card.uid); if (i >= 0) p.hand.splice(i, 1); }
   const findCard = (p, u) => p.hand.find((c) => c.uid === u);
   const enemiesOf = (p) => state.players.filter((x) => x.alive && !sameTeam(p, x));
@@ -191,26 +199,33 @@
     log(`${nm(att)} → ${nm(def)}: ${power}${elIcon} ${opts.magic ? "magic" : "attack"}${opts.pierce ? " (piercing)" : ""}`);
     let chosen = [];
     const atkCards = (opts.cards || state.playing || []).map(strip);
-    if (!opts.pierce) {
-      const usable = def.hand.filter((c) => c.type === "armor" && (!opts.magic || c.magic));
-      if (usable.length) {
-        const ans = await ask(def, {
-          kind: "defend", attacker: att.id, power, element, magic: !!opts.magic,
-          reflected: !!opts.reflected, cards: atkCards, usable: usable.map((c) => c.uid),
-        });
-        const ids = new Set(Array.isArray(ans?.armor) ? ans.armor : []);
-        chosen = usable.filter((c) => ids.has(c.uid));
-      }
-    }
-    fx("strike", { from: att.id, to: def.id, icon: ELEMENTS[element]?.icon || (opts.magic ? "✨" : "⚔️") });
-    await sleep(450);
+    // Every attack stops on the defender's screen, even when they have
+    // nothing to block with: they block or click "Accept" to take the hit.
+    const usable = opts.pierce ? [] : def.hand.filter((c) => c.type === "armor" && (!opts.magic || c.magic));
+    const ans = await ask(def, {
+      kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce,
+      reflected: !!opts.reflected, cards: atkCards, usable: usable.map((c) => c.uid),
+    });
+    const picked = Array.isArray(ans?.armor) ? ans.armor : [];
+    chosen = [...new Set(picked)].map((u) => usable.find((c) => c.uid === u)).filter(Boolean); // in click order
     let block = 0;
     for (const a of chosen) { block += armorValue(a, element); removeCard(def, a); }
+    const reflects = !opts.reflected && chosen.some((a) => a.reflect) && att.alive;
+
+    // 1. Reveal the defender's cards on the battlefield, one after another.
+    fx("defend", { target: def.id, cards: chosen.map(strip), amount: block, reflected: reflects });
+    sync();
+    await sleep(chosen.length ? 450 + chosen.length * (C.revealStep ?? 380) + 350 : 600);
+
+    // 2. Then the hit lands and the block / damage plays out.
+    fx("strike", { from: att.id, to: def.id, icon: ELEMENTS[element]?.icon || (opts.magic ? "✨" : "⚔️") });
+    await sleep(450);
+    replaceUsed(def, chosen.length);
     if (chosen.length) {
-      fx("block", { target: def.id, amount: block, cards: chosen.map(strip) });
+      fx("block", { target: def.id, amount: block });
       log(`${nm(def)} blocks ${block} with ${chosen.map((a) => esc(a.name)).join(", ")}.`);
     }
-    if (!opts.reflected && chosen.some((a) => a.reflect) && att.alive) {
+    if (reflects) {
       fx("reflect", { from: def.id, to: att.id });
       log(`💠 ${nm(def)} reflects the attack back at ${nm(att)}!`);
       await sleep(500);
@@ -221,6 +236,8 @@
     if (dmg === 0) { fx("nodmg", { target: def.id }); log(`${nm(def)} takes no damage!`); }
     dealDamage(def, dmg, att);
     sync();
+    // Leave the battlefield up so everyone can see what was played and blocked.
+    await sleep(chosen.length ? (C.blockShowTime ?? 2200) : (C.hitShowTime ?? 900));
     return dmg;
   }
 
@@ -252,13 +269,13 @@
     fx("play", {
       player: p.id, targets: targets.map((t) => t.id), cards: state.playing.map(strip),
       power: card.type === "weapon" ? comboPower(card, extras) : null,
+      element: card.type === "weapon" ? comboElement(card, extras) : null,
     });
-    await sleep(C.fxDelay ?? 900);
+    await sleep((C.fxDelay ?? 900) + (state.playing.length - 1) * (C.revealStep ?? 380));
     if (card.type === "weapon") {
       const all = [card, ...extras];
       const power = comboPower(card, extras);
-      let element = card.element || "none";
-      for (const x of extras) if (x.element && x.element !== "none") element = x.element;
+      const element = comboElement(card, extras);
       const pierce = all.some((c) => c.pierce);
       for (const t of targets) {
         const dealt = await attack(p, t, power, element, { pierce });
@@ -276,6 +293,7 @@
       }
     }
     state.playing = null;
+    replaceUsed(p, 1 + extras.length);
     sync();
   }
 
@@ -335,7 +353,7 @@
       STATUSES[k]?.onTurnStart?.(p, api);
       if (!p.alive) return;
     }
-    give(p, C.drawPerTurn);
+    if (C.drawPerTurn > 0) give(p, C.drawPerTurn);
     p.mp = Math.min(C.maxMP, p.mp + C.mpRegen);
     sync();
 
@@ -655,12 +673,13 @@
   const me = () => view?.players.find((p) => p.id === net.myId);
   const viewPlayer = (id) => view?.players.find((p) => p.id === id);
 
-  function cardRow(cards, animate) {
+  function cardRow(cards, animate, step = 0.12, sound = false) {
     const row = el("div", "stage-cards");
+    if (sound) cards.forEach((_, i) => setTimeout(() => window.SFX?.cardSound(), (i * step + 0.2) * 1000));
     cards.forEach((c, i) => {
       if (i) row.append(el("span", "plus", "+"));
       const ce = cardEl(c, true);
-      if (animate) { ce.classList.add("deal-in"); ce.style.animationDelay = `${i * 0.12}s`; }
+      if (animate) { ce.classList.add("deal-in"); ce.style.animationDelay = `${i * step}s`; }
       row.append(ce);
     });
     return row;
@@ -767,9 +786,10 @@
     ui.done({ type: "use", card: ui.selected.uid, target: allowsChosenTarget(ui.selected) ? ui.target : undefined, extras: ui.combo.map((c) => c.uid) });
   }
 
-  function flash(msg) {
-    const h = $("#hint"); h.textContent = msg; h.classList.add("warn");
-    setTimeout(() => h.classList.remove("warn"), 1400);
+  // Invalid click: briefly flash the bar red (it keeps saying whose turn it is).
+  function flash() {
+    const h = $("#hint"); h.classList.remove("warn"); void h.offsetWidth; h.classList.add("warn");
+    setTimeout(() => h.classList.remove("warn"), 600);
   }
 
   // =================================================================
@@ -816,31 +836,25 @@
   function playFx(kind, d) {
     switch (kind) {
       case "play":
-        lastPlay = { ...d, seq: ++playSeq, defense: {} };
+        lastPlay = { ...d, seq: ++playSeq, defense: {}, shown: false, shownDef: {} };
         renderStage();
         flyBetween(playerEls.get(d.player), (stageSides().mine(d.player) || !me() ? $("#stage-left") : $("#stage-right")), "🃏", "projectile", 380);
         break;
-      case "strike":
-        // The defender has made their choice once the hit lands.
-        if (lastPlay && (lastPlay.targets || []).includes(d.to)) {
-          lastPlay.defense[d.to] = lastPlay.defense[d.to] || { cards: [], amount: 0 };
-          renderStage();
-        }
-        flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420);
-        break;
-      case "reflect":
-        if (lastPlay?.defense[d.from]) { lastPlay.defense[d.from].reflected = true; renderStage(); }
-        flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420);
-        break;
-      case "damage": floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake"); break;
-      case "heal": if (d.amount > 0) { floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
-      case "block":
+      case "defend":
+        // The defender's cards: shown one by one before the hit lands.
         if (lastPlay && (lastPlay.targets || []).includes(d.target)) {
-          lastPlay.defense[d.target] = { ...(lastPlay.defense[d.target] || {}), cards: d.cards || [], amount: d.amount };
+          lastPlay.defense[d.target] = { cards: d.cards || [], amount: d.amount, reflected: !!d.reflected };
           renderStage();
         }
-        floatText(d.target, `🛡 ${d.amount}`, "block");
         break;
+      case "strike": flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420); break;
+      case "reflect": flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420); break;
+      case "damage":
+        try { window.SFX?.hitSound(d.amount); } catch (e) {} // whip crack for anyone taking unblocked damage
+        floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake");
+        break;
+      case "heal": if (d.amount > 0) { floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
+      case "block": floatText(d.target, `🛡 ${d.amount}`, "block"); break;
       case "nodmg": setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
       case "status": floatText(d.target, d.icon, "status"); break;
       case "ko": setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
@@ -994,8 +1008,15 @@
     slot.append(el("div", "stage-label", nm(t)));
     if (!d) slot.append(el("div", "stage-empty", power != null ? "defending..." : "target"));
     else if (d.cards?.length) {
-      slot.append(cardRow(d.cards, true));
-      slot.append(el("div", "stage-total block-total", d.reflected ? "💠 REFLECTED!" : `🛡 BLOCKS ${d.amount}`));
+      const step = (C.revealStep ?? 380) / 1000;
+      // Reveal one by one only the first time, and not for your own cards.
+      const shownDef = lastPlay?.shownDef || {};
+      const fresh = t.id !== net.myId && !shownDef[t.id];
+      shownDef[t.id] = true;
+      slot.append(cardRow(d.cards, fresh, step, fresh));
+      const total = el("div", "stage-total block-total" + (fresh ? " reveal-late" : ""), d.reflected ? "💠 REFLECTED!" : `🛡 BLOCKS ${d.amount}`);
+      if (fresh) total.style.animationDelay = `${d.cards.length * step + 0.15}s`;
+      slot.append(total);
     } else slot.append(el("div", "stage-empty", "no armor!"));
     return slot;
   }
@@ -1032,15 +1053,17 @@
       rKey = `inc:${seq}`;
       rBuild = () => {
         R.append(el("div", "stage-label", `${att ? nm(att) : "Someone"} ${req.reflected ? "bounces it back at you!" : "attacks you!"}`));
-        if (req.cards?.length) R.append(cardRow(req.cards, true));
+        const seen = lastPlay && lastPlay.shown && lastPlay.player === req.attacker && !req.reflected;
+        if (req.cards?.length) R.append(cardRow(req.cards, !seen));
         R.append(el("div", "stage-total", `⚔ ${req.power}${elInfo?.icon ? " " + elInfo.icon : ""}`));
         R.append(el("div", "small stage-note",
-          (req.magic ? "✨ Magic: only ✦ armor blocks it." : "⚔️ Physical attack.") +
+          (req.pierce ? "🗡 Piercing: no armor can block it." : req.magic ? "✨ Magic: only ✦ armor blocks it." : "⚔️ Physical attack.") +
           (req.element && req.element !== "none" ? ` ${elInfo.label} armor blocks double!` : "")));
       };
       const sum = defendSummary();
       lKey = `def:${seq}:${sum.cards.map((c) => c.uid).join(",")}`;
       lBuild = () => {
+        if (!req.usable.length) { L.append(el("div", "stage-total accept-total", "ACCEPT")); return; } // nothing to block with
         L.append(el("div", "stage-label", "Your defense"));
         if (sum.cards.length) L.append(cardRow(sum.cards, false));
         else L.append(el("div", "stage-empty", "pick armor from your hand"));
@@ -1055,8 +1078,7 @@
         L.append(el("div", "stage-label", "Your move:"));
         L.append(cardRow([ui.selected, ...ui.combo], false));
         if (ui.selected.type === "weapon") {
-          let element = ui.selected.element || "none";
-          for (const x of ui.combo) if (x.element && x.element !== "none") element = x.element;
+          const element = comboElement(ui.selected, ui.combo);
           L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${ELEMENTS[element]?.icon || ""}`));
         }
         if (friends.length) L.append(el("div", "stage-label", `➜ 🎯 ${friends.map((p) => p.id === net.myId ? "you" : nm(p)).join(", ")}`));
@@ -1084,8 +1106,16 @@
       const aKey = `play:${lastPlay.seq}:${JSON.stringify(sameSide.map((t) => lastPlay.defense[t.id] || null))}`;
       const aBuild = () => {
         A.append(el("div", "stage-label", `${who ? nm(who) : "?"} plays`));
-        A.append(cardRow(lastPlay.cards || [], true));
-        if (lastPlay.power != null && (lastPlay.cards || []).length > 1) A.append(el("div", "stage-total", `TOTAL ⚔ ${lastPlay.power}`));
+        // Reveal one by one only the first time, and not for your own cards.
+        const fresh = lastPlay.player !== net.myId && !lastPlay.shown;
+        lastPlay.shown = true;
+        const step = (C.revealStep ?? 380) / 1000, cards = lastPlay.cards || [];
+        A.append(cardRow(cards, fresh, step, fresh));
+        if (lastPlay.power != null && cards.length > 1) {
+          const total = el("div", "stage-total" + (fresh ? " reveal-late" : ""), `TOTAL ⚔ ${lastPlay.power} ${ELEMENTS[lastPlay.element]?.icon || ""}`);
+          if (fresh) total.style.animationDelay = `${cards.length * step + 0.15}s`;
+          A.append(total);
+        }
         if (sameSide.length) A.append(el("div", "stage-label", `➜ ${sameSide.map(nm).join(", ")}`));
       };
       const dKey = `play:${lastPlay.seq}:${JSON.stringify(otherSide.map((t) => lastPlay.defense[t.id] || null))}`;
@@ -1147,32 +1177,29 @@
 
     const ctr = $("#controls"); ctr.innerHTML = "";
     const hint = $("#hint");
+    // The bar under the battlefield only says whose turn it is / who's acting.
+    const cur = viewPlayer(view.current);
     if (defending) {
-      hint.textContent = "!! You're under attack !! Click armor in your hand to block, then click your side of the battlefield.";
-      const go = el("button", "btn", ui.defend.chosen.size ? "🛡 Block" : "Take the hit");
+      const att = viewPlayer(ui.defend.req.attacker);
+      hint.textContent = `${att ? att.name : "Someone"} attacks you`;
+      const go = el("button", "btn", ui.defend.chosen.size ? "🛡 Block" : "Accept");
       go.onclick = confirmDefend;
       ctr.append(go);
-    } else if (active && ui.mode === "pick") {
-      hint.textContent = "YOUR TURN!! Click a card to use it.";
+    } else if (view.over) hint.textContent = "Game over";
+    else if (self && !self.alive) hint.textContent = "You're out";
+    else if (cur && cur.id === net.myId) hint.textContent = "Your turn";
+    else hint.textContent = cur ? `${cur.name}'s turn` : "";
+
+    if (active && ui.mode === "pick") {
       const pray = el("button", "btn", "🙏 Pray (draw 1)"); pray.onclick = () => ui.done({ type: "pray" });
       const dis = el("button", "btn", "Discard & draw"); dis.onclick = () => { ui.mode = "discard"; renderGame(); };
       ctr.append(pray, dis);
     } else if (active && ui.mode === "target") {
-      const k = cardTarget(ui.selected);
-      const aimText = k === "self" ? "Aimed at you (click a teammate to give it to them)."
-        : needsChosenTarget(ui.selected) ? "Aimed at a random enemy (click another enemy to change)."
-        : "Hits all of them.";
-      hint.textContent = `${ui.selected.name}: ${aimText} Click your side of the battlefield to go.` +
-        (ui.selected.type === "weapon" ? " Click Combo add-ons to stack them." : "");
       const cancel = el("button", "btn", "Cancel"); cancel.onclick = () => { ui.mode = "pick"; ui.selected = null; ui.combo = []; ui.target = null; renderGame(); };
       ctr.append(cancel);
     } else if (active && ui.mode === "discard") {
-      hint.textContent = "Click a card to throw it away and draw a new one. This ends your turn.";
       const cancel = el("button", "btn", "Cancel"); cancel.onclick = () => { ui.mode = "pick"; renderGame(); };
       ctr.append(cancel);
-    } else {
-      const cur = viewPlayer(view.current);
-      hint.textContent = view.over ? "Game over." : self && !self.alive ? "You're out. Spectating…" : cur ? `${cur.name} is acting…` : "";
     }
   }
 
@@ -1203,14 +1230,15 @@
     const b = openInfo("How 2 Play");
     b.append(el("div", "info-text", `
       <h3>The goal</h3>Be the last player (or team) standing! Your HP hits 0 = ur out.
-      <h3>Your turn</h3>You draw ${C.drawPerTurn} cards and get +${C.mpRegen} MP. Then do <b>ONE</b> thing:
+      <h3>Your turn</h3>You get +${C.mpRegen} MP. Then do <b>ONE</b> thing:
       <ul>
         <li><b>Use a card</b>: attack with a ⚔ weapon, cast a 🔮 spell (costs MP) or use a 🧪 item.</li>
         <li><b>Combo</b>: after picking a weapon, click <b>Combo add-on</b> weapons to stack their power!</li>
         <li><b>🙏 Pray</b>: draw 1 card.</li>
         <li><b>Discard &amp; draw</b>: swap a card u don't want.</li>
       </ul>
-      <h3>Defending</h3>When someone attacks u, a popup shows what they hit u with. Pick 🛡 armor to block.
+      <h3>Drawing</h3>Every card u use is replaced with a new one: weapons, combo add-ons, spells, items and the armor u block with.
+      <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
       Armor with the <b>same element</b> as the attack blocks <b>double</b>. Only ✦ armor blocks spells. 💠 armor sends the attack right back!
       <h3>Gold &amp; the merchant</h3>Sometimes a merchant shows up and sells cards. K.O. someone and u steal their gold!
       <h3>Status effects</h3>${Object.values(STATUSES).map((s) => `${s.icon} ${esc(s.label)}`).join(" · ")}
