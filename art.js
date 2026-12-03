@@ -317,6 +317,25 @@
          <path d="M26 55L18 60L27 64" fill="none" stroke="#f0abfc" stroke-width="2.2" stroke-linejoin="round"/>`
       + glow(20, 60, 7, "#f0abfc", 0.8) + disc(20, 60, 3.2, "#fdf4ff"),
 
+    // BOMBA: a round black bomb with a fizzing fuse.
+    bomba: (s) => sky("#1a0b02", "#5a2a0a", "#c2581a") + glow(66, 16, 12, "#fde047", 0.6)
+      + `<circle cx="46" cy="48" r="20" fill="#18181b" ${ink}/>
+         <path d="M34 40Q36 32 44 30" stroke="#a1a1aa" stroke-width="2.4" fill="none" opacity=".7" stroke-linecap="round"/>
+         <rect x="52" y="24" width="10" height="8" rx="1.5" transform="rotate(35 57 28)" fill="#3f3f46" ${ink}/>
+         <path d="M60 25Q64 18 66 16" stroke="#d6b07a" stroke-width="1.6" fill="none"/>`
+      + rays(66, 16, 10, 8, "#fff7c2", 0.9) + disc(66, 16, 2.4, "#fff")
+      + `<text x="46" y="53" text-anchor="middle" font-size="9" font-weight="bold" font-family="Impact, Arial Black, sans-serif" fill="#ef4444" opacity=".9">BOMBA</text>`,
+
+    // Godkiller: a black blade driven through a shattered golden halo, under a blood-red sky.
+    godkiller: (s) => sky("#120203", "#4a0a0c", "#8a1c17") + stars(s, 8, "#fecaca", 40)
+      + glow(50, 30, 20, "#fde68a", 0.3)
+      + `<g fill="none" stroke="#f5d36a" stroke-width="3" stroke-linecap="round">
+           <path d="M30 30A20 8 0 0 1 46 22.5"/><path d="M54 22.3A20 8 0 0 1 70 30"/><path d="M68 34A20 8 0 0 1 38 37.5"/></g>
+         <g fill="#f5d36a"><path d="M47 21L49 17L50 22Z"/><path d="M33 37L29 41L35 38Z"/><path d="M71 31L76 30L70 33Z"/></g>`
+      + T(52, 44, 18, 1.25, O.sword("#1f1b24", "#7f1d1d"))
+      + `<path d="M46 62Q50 70 48 78" stroke="#b91c1c" stroke-width="1.6" fill="none" opacity=".85"/>`
+      + glow(50, 30, 6, "#fff7d1", 0.6),
+
     // Spirit Bell: a glowing golden bell ringing in a twilight sky, spirit wisps around it.
     spiritbell: (s) => sky("#0b0820", "#2a2152", "#6a4f86") + stars(s, 22, "#e9d5ff", 55)
       + glow(50, 38, 22, "#fde68a", 0.45)

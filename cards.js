@@ -108,6 +108,9 @@ window.EFFECTS = {
   buy:        (api, u, t, e) => api.buy(u, t),     // reveal a random card of theirs and maybe buy it
   summon:     (api, u, t, e) => api.summon(t, e.guardian || "random"), // { kind: "summon", guardian: "id" | "random" }
   fine:       (api, u, t, e) => api.fine(u, t, e.amount),              // they pay (gold, then MP, then HP), you receive
+  passCard:   (api, u, t, e, card) => api.passCard(u, t, card),        // the played card goes into the target's hand
+  slayGuardian: (api, u, t, e) => api.slayGuardian(u, t),             // kill the target's guardian (it can be summoned again later)
+  selfDamage: (api, u, t, e) => api.dealDamage(u, e.amount, u, e.reason || "recoil"), // the user takes damage
   steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); t.gold -= g; u.gold += g; api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
   steal_card: (api, u, t, e) => {
     for (let i = 0; i < (e.amount || 1) && t.hand.length; i++) {
@@ -123,6 +126,10 @@ window.EFFECTS = {
 // frequency, default 10), price (merchant cost), desc (optional).
 //
 // Optional on any card: art (an emoji or short text shown on the card).
+// Optional on any card: explodeChance: 0..1 (each start of the holder's turn, chance it goes off for
+//                       explodeDamage, default 1000, to the holder; the card is used up).
+// target "random_enemy": the card hits a random enemy (no aiming).
+// Optional on any card: needsGuardian: true (can only target a player who has a guardian).
 // Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
 //                       demon: true (only drawn during the Apocalypse, see demonChance).
 //
@@ -239,6 +246,11 @@ window.CARDS = [
     desc: "When attacked by a miracle: bounce it back." },
 
   // ----- Items -----
+  { id: "bomba",     name: "BOMBA",         type: "item", target: "random_enemy", explodeChance: 0.01, explodeDamage: 1000,
+    weight: 2, price: 5, art: "💣", effects: [{ kind: "passCard" }],
+    desc: "In your hand: 1% chance each turn to explode for 1000 damage." },
+  { id: "godkiller", name: "Godkiller",     type: "item", target: "enemy", needsGuardian: true, weight: 1, price: 20, art: "🗡️",
+    effects: [{ kind: "slayGuardian" }, { kind: "selfDamage", amount: 10, reason: "the Godkiller" }] },
   { id: "spiritbell", name: "Spirit Bell",   type: "item", target: "self", selfOnly: true, weight: 3, price: 8, art: "🔔",
     effects: [{ kind: "summon", guardian: "random" }] },
   { id: "exchange",  name: "Exchange",       type: "item", target: "self", selfOnly: true, weight: 3, price: 5, art: "⚖️",

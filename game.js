@@ -92,9 +92,10 @@
   const canDiscard = (c) => c.type !== "weapon" && !c.noDiscard;
   // Praying is only allowed when you have no way to attack: no usable card
   // (hand or learned miracle) that can be used on an enemy.
-  function hasAttackOption(p) {
+  function hasAttackOption(p, players = []) {
     return [...(p.hand || []), ...(p.miracles || [])].some((c) =>
-      canUse(p, c) && (["enemy", "all_enemies", "any", "all"].includes(cardTarget(c))));
+      canUse(p, c) && (["enemy", "all_enemies", "any", "all"].includes(cardTarget(c))) &&
+      (!c.needsGuardian || players.some((t) => isValidTarget(p, c, t))));
   }
   function cardElement(c) {
     if (c.element) return c.element;
@@ -115,6 +116,7 @@
   }
   function isValidTarget(user, card, t) {
     if (!user || !card || !t || !t.alive) return false;
+    if (card.needsGuardian && !t.guardian) return false; // e.g. Godkiller: only someone with a guardian
     const k = cardTarget(card);
     if (k === "enemy") return !sameTeam(user, t);
     if (k === "self") return card.selfOnly ? t.id === user.id : sameTeam(user, t); // yourself (or a teammate)
@@ -135,6 +137,9 @@
       case "exchange": return "Move points between your HP, MP and gold (1:1:1)";
       case "summon": return e.guardian && e.guardian !== "random" ? `Summon ${GUARDIANS[e.guardian]?.name || e.guardian}` : "Summon a random guardian";
       case "fine": return `Fine ${e.amount} gold`;
+      case "slayGuardian": return "Kill their guardian";
+      case "passCard": return "Give it to a random enemy";
+      case "selfDamage": return `You take ${e.amount} damage`;
       case "sell": return "Sell them one of your cards: they must pay its price";
       case "buy": return "See a random card in their hand and choose to buy it";
       case "steal_gold": return `Steal ${e.amount} gold`;
@@ -474,6 +479,22 @@
     log(`${GUARDIANS[gid].icon} ${nm(p)} summons ${esc(GUARDIANS[gid].name)}!`, "big");
     sync();
   }
+  // Hand the card being played over to the target (e.g. BOMBA).
+  function passCard(p, t, card) {
+    if (!card || !t.alive) return;
+    t.hand.push({ ...card, uid: ++uid });
+    log(`🎁 ${nm(p)} hands ${esc(cardName(card))} to ${nm(t)}!`);
+    sync();
+  }
+  // Kill someone's guardian. It's gone from them, but it can be summoned again later.
+  function slayGuardian(p, t) {
+    const g = GUARDIANS[t.guardian];
+    if (!g) return log(`${nm(t)} has no guardian.`);
+    t.guardian = null;
+    fx("status", { target: t.id, icon: "💀" });
+    log(`⚔️ ${nm(p)} slays ${nm(t)}'s ${esc(g.name)}!`, "big");
+    sync();
+  }
   function guardianLeaves(p, why) {
     const g = GUARDIANS[p.guardian];
     p.guardian = null;
@@ -550,7 +571,7 @@
   }
 
   const api = {
-    exchange, sell, buy, startApocalypse, summon, fine,
+    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard,
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
     players: () => state.players,
@@ -561,6 +582,7 @@
     if (t === "self") return [chosen || p];
     if (t === "all_enemies") return enemiesOf(p);
     if (t === "all") return state.players.filter((x) => x.alive);
+    if (t === "random_enemy") { const e = enemiesOf(p); return e.length ? [pick(e)] : []; }
     return chosen ? [chosen] : [];
   }
 
@@ -603,7 +625,7 @@
             log(`${nm(t)} avoids it.`);
             continue;
           }
-          await fn(api, p, t, e);
+          await fn(api, p, t, e, card);
         }
       }
     }
@@ -615,7 +637,7 @@
   // Validate and carry out a player's chosen action.
   async function doAction(p, a) {
     const pray = () => { give(p, 1); log(`🙏 ${nm(p)} prays and receives a card.`); };
-    if (a?.type === "pray" && hasAttackOption(p)) return log(`${nm(p)} can't pray while they can still attack.`);
+    if (a?.type === "pray" && hasAttackOption(p, state.players)) return log(`${nm(p)} can't pray while they can still attack.`);
     if (!a || typeof a !== "object" || a.type === "pray") return pray();
     if (a.type === "discard") {
       // Discard: throw away chosen cards, nothing in return.
@@ -676,6 +698,16 @@
     for (const k of Object.keys(p.status)) {
       STATUSES[k]?.onTurnStart?.(p, api);
       if (!p.alive) return;
+    }
+    // Bombs in hand: each has a chance to go off at the start of your turn.
+    for (const b of p.hand.filter((x) => x.explodeChance)) {
+      if (Math.random() < b.explodeChance) {
+        removeCard(p, b);
+        fx("status", { target: p.id, icon: "💥" });
+        log(`💣 ${nm(p)}'s ${esc(b.name)} explodes!`, "big");
+        dealDamage(p, b.explodeDamage ?? 1000, null, b.name);
+        if (!p.alive) return;
+      }
     }
     if (p.disease) {
       DISEASES[p.disease]?.onTurnStart?.(p, api);
@@ -810,6 +842,8 @@
     const usable = [...p.hand, ...p.miracles].filter((c) => canUse(p, c)); // hand + learned miracles
     const use = (card, target, extras = []) => ({ type: "use", card: card.uid, target: target?.id, extras: extras.map((c) => c.uid) });
 
+    const bomb = usable.find((c) => c.explodeChance);
+    if (bomb && enemies.length) return use(bomb); // get rid of it!
     const heals = usable.filter((c) => cardTarget(c) === "self" && healAmount(c) > 0).sort((a, b) => healAmount(b) - healAmount(a));
     if (p.hp < C.startHP * 0.45 && heals.length) return use(heals[0]);
 
@@ -818,13 +852,15 @@
       if (cure) return use(cure);
     }
 
-    const offensive = usable.filter((c) => cardTarget(c) !== "self").sort((a, b) => offenseScore(b) - offenseScore(a));
+    const offensive = usable.filter((c) => cardTarget(c) !== "self" && (!c.needsGuardian || enemies.some((e) => e.guardian)))
+      .sort((a, b) => offenseScore(b) - offenseScore(a));
     if (offensive.length && enemies.length) {
       const card = offensive[0];
       let target = null;
       if (needsChosenTarget(card)) {
         target = Math.random() < 0.65 ? [...enemies].sort((a, b) => a.hp - b.hp)[0] : pick(enemies);
         if (card.effects?.some((e) => e.kind === "steal_gold")) target = [...enemies].sort((a, b) => b.gold - a.gold)[0];
+        if (card.needsGuardian) target = pick(enemies.filter((e) => e.guardian));
       }
       const extras = card.type === "weapon"
         ? p.hand.filter((c) => c.type === "weapon" && c.addon && c.uid !== card.uid && Math.random() < 0.6)
@@ -1630,7 +1666,7 @@
       if (!active) return false;
       if (ui.mode === "discard") return !learned && canDiscard(c);
       if (weaponPicked && ((c.type === "weapon" && c.addon && !learned) || (isBoost(c) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
-      return canUse(self, c);
+      return canUse(self, c) && (!c.needsGuardian || view.players.some((t) => isValidTarget(self, c, t)));
     };
     const decorate = (ce, c) => {
       if (ui.selected?.uid === c.uid || (defending && ui.defend.chosen.has(c.uid)) || (ui.mode === "discard" && ui.discard.has(c.uid))) ce.classList.add("selected");
@@ -1644,7 +1680,7 @@
     const handShown = (self?.hand || []).map((c) => (dreaming && c.disguise ? { ...c.disguise, uid: c.uid } : c));
     // Pray: always the first slot; only usable on your turn when you can't attack.
     if (self && self.alive) {
-      const canPray = active && ui.mode === "pick" && !hasAttackOption(self);
+      const canPray = active && ui.mode === "pick" && !hasAttackOption(self, view.players);
       const pc = el("div", `card pray-card${canPray ? "" : " disabled"}`, `<div class="pray-label">Pray</div>`);
       if (canPray) pc.onclick = () => ui.done({ type: "pray" });
       hand.appendChild(pc);
