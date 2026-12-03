@@ -1453,11 +1453,11 @@
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
     const elHtml = ce !== "none" ? elChip(ce) : ""; // no element = colourless, no badge
     let stat = "";
-    if (c.type === "weapon") stat = `⚔ ${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
+    if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP`;
     if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
-    const tags = [c.addon && "<b>Combo add-on</b>", c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
+    const tags = [c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
     const effects = [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
     d.innerHTML = `
       <div class="chead"><span>${isMiracle(c) ? "miracle" : esc(c.type)}</span>${elHtml}</div>
@@ -1822,19 +1822,19 @@
       <h3>Your turn</h3>${C.mpRegen > 0 ? `You get +${C.mpRegen} MP. ` : "MP doesn't refill by itself: only cards give MP. "}Do <b>ONE</b> thing:
       <ul>
         <li><b>Use a card</b>: attack with a ⚔ weapon, cast a 🔮 miracle (costs MP) or use a 🧪 item.</li>
-        <li><b>Combo</b>: after picking a weapon, click <b>Combo add-on</b> weapons to stack their power!</li>
+        <li><b>+ATK cards</b>: after picking a weapon, click cards marked <b>⚔ +N</b> to add their ATK to it.</li>
         <li><b>🙏 Pray</b> (the first card in ur hand): draw 1 card. Only when u can't attack with anything.</li>
         <li><b>Discard</b> (the dark grey slot at the end of ur hand): click it, pick any cards except weapons, then click it again. They're thrown away and u get nothing back.
           Once the <b>Apocalypse</b> begins it becomes <b>Sacrifice</b>: u draw as many new cards as u throw away (and each new card might be a demon).</li>
       </ul>
-      <h3>Drawing</h3>Every card u use is replaced with a new one: weapons, combo add-ons, miracles, items and the armor u block with.
+      <h3>Drawing</h3>Every card u use is replaced with a new one: weapons, +ATK cards, miracles, items and the armor u block with.
       <h3>Miracles</h3>Miracles are the 🔮 cards with names in &lt; &gt;. Each costs MP.
       <ul>
         <li><b>Learning</b>: cast a miracle once and it's learned. It moves to ur Miracles panel and u can cast it again on any turn, as long as u have the MP.</li>
         <li><b>Limit</b>: u can know ${C.maxMiracles ?? 6} miracles. Learning one more makes u forget the oldest.</li>
         <li><b>Drawing</b>: casting a miracle gives u a new card, unless ur hand is already at ${C.maxHand}.</li>
         <li><b>Protection</b>: learned miracles can't be stolen. Unlearned ones cost 0 gold at the merchant.</li>
-        <li><b>Timing</b>: attacks, heals and weapon boosts are cast on ur turn (add a boost to a weapon like a combo add-on). Defensive ones are cast when ur attacked.</li>
+        <li><b>Timing</b>: attacks, heals and weapon boosts are cast on ur turn (add a boost to a weapon like a +ATK card). Defensive ones are cast when ur attacked.</li>
         <li><b>Elements</b>: attack miracles follow the normal element rules and can be bounced back by 💠 armor.</li>
       </ul>
       <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
@@ -1865,7 +1865,7 @@
         <li>${elChip("light")} attack: ${elChip("light")} armor only</li>
         <li>${elChip("dark")} attack: any armor, but if even 1 damage gets through, ur HP drops to 0!</li>
       </ul>
-      <b>Combos:</b> same elements stay. ${elChip("light")} + ${elChip("fire")}/${elChip("water")}/${elChip("wood")}/${elChip("earth")} becomes that element. Any other mix (incl. ${elChip("dark")} + anything) has no element.<br>
+      <b>Adding +ATK cards:</b> same elements stay. ${elChip("light")} + ${elChip("fire")}/${elChip("water")}/${elChip("wood")}/${elChip("earth")} becomes that element. Any other mix (incl. ${elChip("dark")} + anything) has no element.<br>
       <b>Stacking armor:</b> mixed elements count as no element; ${elChip("light")} fits with any.`));
     const ok = el("button", "btn", "OK"); ok.onclick = closeInfo;
     b.append(ok);

@@ -19,13 +19,13 @@ If a friend can't connect, it's usually a strict network such as some school, wo
 
 ## How to play
 - Everyone starts with HP, MP and gold, plus a hand of cards. When your HP hits 0, you're out. The last player or team standing wins.
-- Every card you use (including combo add-ons and the armor you block with) is replaced with a new one.
+- Every card you use (including +ATK cards and the armor you block with) is replaced with a new one.
 - MP doesn't refill by itself; only cards give MP. Each turn, do **one** of these:
   - **Use a card**: attack with a weapon, cast a miracle (costs MP), or use an item.
-  - **Combo**: after picking a weapon, click any **Combo add-on** weapons to stack their power onto it.
+  - **+ATK cards**: after picking a weapon, click any cards marked **⚔ +N** to add their ATK to it.
   - **🙏 Pray** (the first card in your hand): draw 1 card. Only allowed when you have no way to attack.
   - **Discard** (the dark grey slot at the end of your hand): throw away any cards you choose except weapons, with nothing in return. Once the Apocalypse begins it becomes **Sacrifice**: you draw as many new cards as you throw away, and each has a 25% chance to be a demon.
-- Miracles (spell cards, shown as `<Name>`) cost MP. Casting one learns it: it moves to your Miracles panel and can be cast again on any later turn if you have the MP. You can know 6; learning a 7th forgets the oldest. Every cast gives you a card unless your hand is at 18. Learned miracles can't be stolen, and unlearned ones cost 0 gold at the merchant. Attacks, heals and weapon boosts (`boost: N`, added to a weapon combo) are cast on your turn; defensive ones (`guard`) when you're attacked.
+- Miracles (spell cards, shown as `<Name>`) cost MP. Casting one learns it: it moves to your Miracles panel and can be cast again on any later turn if you have the MP. You can know 6; learning a 7th forgets the oldest. Every cast gives you a card unless your hand is at 18. Learned miracles can't be stolen, and unlearned ones cost 0 gold at the merchant. Attacks, heals and weapon boosts (`boost: N`, added to a weapon like a +ATK card) are cast on your turn; defensive ones (`guard`) when you're attacked.
 - When you're attacked, pick armor cards to block. Damage = attack − total defense. Only armor marked ✦ can block miracles. 💠 armor sends the attack back at the attacker.
 - Elements: only armor that can block the attack's element counts. None: any armor. Fire: Water or Light. Water: Fire or Light. Wood: Earth or Light. Earth: Wood or Light. Light: Light only. Dark: any armor, but if even 1 damage gets through (from a weapon) the target's HP drops to 0.
 - Combining "+" weapons: the same element is kept; Light + Fire/Water/Wood/Earth becomes that element; any other mix (including Dark + anything) has no element. Stacked armor of mixed elements counts as no element, but Light fits with any.

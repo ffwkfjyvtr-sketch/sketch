@@ -325,7 +325,7 @@ table.form td { padding: 4px 6px; }
 }
 .card.combo { transform: translateY(-6px); box-shadow: 0 0 0 3px var(--warn), 3px 5px 0 rgba(0,0,0,.3); }
 .card.combo::after {
-  content: "+ COMBO"; position: absolute; top: -9px; left: 50%; transform: translateX(-50%);
+  content: "+"; position: absolute; top: -9px; left: 50%; transform: translateX(-50%);
   background: var(--warn); color: #fff; border: 1px solid #8a5410; font-weight: bold; font-size: 9px; padding: 0 4px;
 }
 .price { text-align: center; font-weight: bold; color: #7a5a00; background: #fff4c7; border-top: 1px solid #ccc; }

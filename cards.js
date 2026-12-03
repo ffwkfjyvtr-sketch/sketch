@@ -14,7 +14,7 @@ window.GAME_CONFIG = {
   mpRegen: 0,            // MP gained at the start of each of your turns (0 = MP only comes from cards)
   startGold: 10,
   startHand: 7,          // cards dealt at the start
-  drawPerUsedCard: 1,    // base rule: every card you use (incl. combo add-ons and armor) is replaced
+  drawPerUsedCard: 1,    // base rule: every card you use (incl. +ATK cards and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
   maxHand: 18,           // casting a miracle gives a card unless your hand is at this size
   maxMiracles: 6,        // learned miracles you can know; learning one more forgets the oldest
@@ -149,7 +149,7 @@ window.EFFECTS = {
 //         reflect (bounces the whole attack back at the attacker)
 // spell (a "miracle", shown as <Name>): mpCost, target ("enemy" | "self" | "all_enemies" | "any"), effects[]
 //         Casting one learns it: it can be cast again on any later turn (MP permitting).
-//         boost: N           -> weapon boost: add it to a weapon combo for +N power (your turn)
+//         boost: N           -> weapon boost: add it to a weapon attack for +N ATK (your turn)
 //         guard: {...}       -> defensive: used when you're attacked
 //            { defense: N, vs: "none" }    blocks N against no-element attacks
 //            { reflect: true, vs: "miracle" } bounces an attacking miracle back
@@ -274,7 +274,7 @@ window.CARDS = [
     effects: [{ kind: "cleanse" }], desc: "Remove all statuses." },
 
   { id: "keenedge",  name: "Keen Edge",      type: "spell", mpCost: 3, boost: 4, weight: 5, price: 5,
-    desc: "Add to a weapon attack: +4 power." },
+    desc: "+4 ATK to a weapon attack." },
   { id: "stillwall", name: "Stillwall",      type: "spell", mpCost: 4, guard: { defense: 8, vs: "none" }, weight: 4, price: 5,
     desc: "When attacked: blocks 8 against no-element attacks." },
   { id: "turnabout", name: "Turnabout",      type: "spell", mpCost: 6, guard: { reflect: true, vs: "miracle" }, weight: 3, price: 8,
