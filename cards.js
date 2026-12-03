@@ -149,6 +149,8 @@ window.EFFECTS = {
 // armor:  defense, element, magic (can also block spells),
 //         reflect (bounces the whole attack back at the attacker)
 // spell (a "miracle", shown as <Name>): mpCost, target ("enemy" | "self" | "all_enemies" | "any"), effects[]
+//         hit: 0..1          -> chance to hit each enemy. "all_enemies" miracles NEED this:
+//                               without a hit chance they only hit one enemy (you pick who).
 //         Casting one learns it: it can be cast again on any later turn (MP permitting).
 //         boost: N           -> weapon boost: add it to a weapon attack for +N ATK (your turn)
 //         guard: {...}       -> defensive: used when you're attacked
@@ -273,7 +275,7 @@ window.CARDS = [
   // ----- Spells -----
   { id: "firebolt",  name: "Firebolt",       type: "spell", mpCost: 3, target: "enemy",       weight: 7, price: 6,
     effects: [{ kind: "damage", amount: 6, element: "fire" }] },
-  { id: "thunder",   name: "Thunderclap",    type: "spell", mpCost: 5, target: "all_enemies", weight: 4, price: 9,
+  { id: "thunder",   name: "Thunderclap",    type: "spell", mpCost: 5, target: "all_enemies", hit: 0.5, weight: 4, price: 9,
     effects: [{ kind: "damage", amount: 4, element: "none" }] },
   { id: "leech",     name: "Life Leech",     type: "spell", mpCost: 4, target: "enemy",       weight: 4, price: 7,
     effects: [{ kind: "drain", amount: 5, element: "none" }] },
@@ -281,7 +283,7 @@ window.CARDS = [
     effects: [{ kind: "status", status: "poison", turns: 3 }] },
   { id: "hex",       name: "Hex",            type: "spell", mpCost: 3, target: "enemy",       weight: 4, price: 5,
     effects: [{ kind: "status", status: "curse", turns: 3 }] },
-  { id: "nova",      name: "Holy Nova",      type: "spell", mpCost: 8, target: "all_enemies", weight: 2, price: 14,
+  { id: "nova",      name: "Holy Nova",      type: "spell", mpCost: 8, target: "all_enemies", hit: 0.5, weight: 2, price: 14,
     effects: [{ kind: "damage", amount: 8, element: "light" }] },
   { id: "mist",      name: "Mist",           type: "spell", mpCost: 3, target: "enemy",       weight: 3, price: 5,
     effects: [{ kind: "status", status: "fog", turns: 2 }] },

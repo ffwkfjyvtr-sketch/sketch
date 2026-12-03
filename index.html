@@ -130,9 +130,18 @@
       </tr>
       <tr>
         <td colspan="3">
-          <div class="box">
-            <div class="box-title">:: Battle Log ::</div>
-            <div id="log" class="box-body"></div>
+          <div class="bottom-row">
+            <div class="box log-box">
+              <div class="box-title">:: Battle Log ::</div>
+              <div id="log" class="box-body"></div>
+            </div>
+            <div class="box chat-box">
+              <div class="box-title">:: Chat ::
+                <span class="chat-tabs"><button type="button" class="chat-tab active" data-room="all">All</button><button type="button" class="chat-tab" data-room="team">Team</button></span>
+              </div>
+              <div id="chat-lines" class="box-body"></div>
+              <form id="chat-form"><input id="chat-input" maxlength="200" autocomplete="off" placeholder="Say something to everyone..."><button type="submit" class="btn small">Send</button></form>
+            </div>
           </div>
         </td>
       </tr></table>

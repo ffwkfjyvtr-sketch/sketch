@@ -30,7 +30,9 @@
   // =================================================================
   //  Shared rule helpers (work on full players and on snapshots)
   // =================================================================
-  const cardTarget = (c) => c.target || (c.type === "weapon" ? "enemy" : "self");
+  // A miracle only hits every enemy if it has a hit chance (hit: 0..1); without one it hits a single enemy.
+  const cardTarget = (c) => (c.type === "spell" && c.target === "all_enemies" && c.hit == null ? "enemy"
+    : c.target || (c.type === "weapon" ? "enemy" : "self"));
   const sameTeam = (a, b) => a.id === b.id || (a.team != null && a.team === b.team);
   const hasStatusFlag = (p, flag) => Object.keys(p.status || {}).some((k) => STATUSES[k]?.[flag]);
   const needsChosenTarget = (c) => ["enemy", "any"].includes(cardTarget(c));
@@ -298,7 +300,7 @@
         id: p.id, name: p.name, color: p.color, team: p.team, kind: p.kind,
         hp: p.hp, mp: p.mp, gold: p.gold, status: { ...p.status }, disease: p.disease, guardian: p.guardian, alive: p.alive,
         handCount: p.id === forId ? p.hand.length : null, hand: p.id === forId ? p.hand : null, // others can't see your hand size
-        miracleCount: p.miracles.length, miracles: p.id === forId ? p.miracles : null,
+        miracleCount: p.miracles.length, miracles: p.miracles, // learned miracles were cast in the open, so everyone sees them
       })),
     };
   }
@@ -717,6 +719,8 @@
       }
     } else {
       for (const target of targets) {
+        // Miracles that hit every enemy land on each one only with their chance (always, with Dark Cloud).
+        if (card.hit != null && target.alive && !hasStatusFlag(target, "sureHit") && Math.random() >= card.hit) { log(`${nm(target)} avoids it.`); continue; }
         let by = p, t = target; // who the card works from / on
         for (const e of card.effects || []) {
           const fn = EFFECTS[e.kind];
@@ -1022,6 +1026,7 @@
     net.role = "host"; net.myId = 0;
     lobby = [{ id: 0, name, color: COLORS[0], team: null, kind: "host" }];
     nextId = 1;
+    clearChat();
     showScreen("lobby");
     broadcastLobby();
     if (!window.Peer) { setLobbyStatus("Online play is unavailable (couldn't load PeerJS). You can still play against bots."); return; }
@@ -1077,6 +1082,11 @@
       lobby.push(p);
       send(conn, { t: "welcome", id: p.id, code: net.code });
       broadcastLobby();
+    } else if (msg.t === "chat") {
+      const now = Date.now();
+      if (!conn._player || now - (conn._chatAt || 0) < 400) return; // tiny flood guard
+      conn._chatAt = now;
+      hostChat(conn._player.id, msg.room, msg.text);
     } else if (msg.t === "answer") {
       const pend = net.pending.get(msg.id);
       if (!pend || pend.conn !== conn) return;
@@ -1129,7 +1139,7 @@
     net.hostSeen = Date.now();
     if (!msg || typeof msg !== "object") return;
     switch (msg.t) {
-      case "welcome": net.myId = msg.id; net.code = msg.code; showScreen("lobby"); break;
+      case "welcome": net.myId = msg.id; net.code = msg.code; clearChat(); showScreen("lobby"); break;
       case "reject":
         net.role = null; net.myId = null;
         try { net.peer.destroy(); } catch (e) { /* ignore */ }
@@ -1144,7 +1154,66 @@
       case "fx": playFx(msg.kind, msg.data || {}); break;
       case "ask": showRequest(msg.req, (ans) => send(net.hostConn, { t: "answer", id: msg.id, ans })); break;
       case "over": showGameOver(msg.msg); break;
+      case "chat": addChat(msg); break;
     }
+  }
+
+  // =================================================================
+  //  Chat: two rooms, "all" (everyone) and "team" (your teammates).
+  //  The host relays every message, so a client can't send team chat
+  //  to the other team.
+  // =================================================================
+  const chat = { room: "all", lines: [], unread: { all: false, team: false } };
+  function hostChat(fromId, room, text) {
+    const from = lobby.find((x) => x.id === fromId);
+    text = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (!from || !text) return;
+    room = room === "team" ? "team" : "all";
+    if (room === "team" && from.team == null) return; // free-for-all: no team to talk to
+    const msg = { t: "chat", room, from: { id: from.id, name: from.name, color: from.color }, text };
+    for (const p of lobby) {
+      if (room === "team" && p.team !== from.team) continue;
+      if (p.kind === "remote") send(p.conn, msg);
+      else if (p.kind === "host") addChat(msg);
+    }
+  }
+  function sendChat(text) {
+    text = String(text ?? "").trim();
+    if (!text) return;
+    if (net.role === "host") hostChat(net.myId, chat.room, text);
+    else send(net.hostConn, { t: "chat", room: chat.room, text });
+  }
+  function addChat(msg) {
+    chat.lines.push(msg);
+    if (chat.lines.length > 300) chat.lines.shift();
+    if (msg.room !== chat.room) chat.unread[msg.room] = true;
+    renderChat();
+  }
+  function clearChat() { chat.lines = []; chat.unread = { all: false, team: false }; chat.room = "all"; renderChat(); }
+  function renderChat() {
+    const box = $("#chat-lines"); if (!box) return;
+    const myTeam = me()?.team ?? (net.lobbyPlayers || []).find((p) => p.id === net.myId)?.team ?? lobby.find((p) => p.id === net.myId)?.team ?? null;
+    if (myTeam == null && chat.room === "team") chat.room = "all";
+    for (const b of document.querySelectorAll(".chat-tab")) {
+      const r = b.dataset.room;
+      b.classList.toggle("active", r === chat.room);
+      b.classList.toggle("unread", !!chat.unread[r] && r !== chat.room);
+      if (r === "team") {
+        b.disabled = myTeam == null;
+        b.title = myTeam == null ? "No teams in this game" : "Only your team sees these";
+      }
+    }
+    chat.unread[chat.room] = false;
+    $("#chat-input").placeholder = chat.room === "team" ? "Say something to ur team..." : "Say something to everyone...";
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 20;
+    box.innerHTML = "";
+    const lines = chat.lines.filter((m) => m.room === chat.room);
+    if (!lines.length) box.append(el("div", "chat-empty", chat.room === "team" ? "No team messages yet." : "No messages yet."));
+    for (const m of lines) {
+      box.append(el("div", "chat-line" + (m.from.id === net.myId ? " mine" : ""),
+        `<b style="color:${esc(m.from.color)}">${esc(m.from.name)}</b>: ${esc(m.text)}`));
+    }
+    if (atBottom || lines[lines.length - 1]?.from.id === net.myId) box.scrollTop = box.scrollHeight;
   }
 
   function hostGone() {
@@ -1166,7 +1235,11 @@
     ui.done = (ans) => { resetUi(); hideModal(); renderGame(); respond(ans); };
     ui.selected = null; ui.combo = [];
     if (req.kind === "turn") { ui.mode = "pick"; renderGame(); }
-    else if (req.kind === "defend") { ui.mode = "defend"; ui.defend = { req, chosen: new Set(), seq: ++defendSeq }; renderGame(); }
+    else if (req.kind === "defend") {
+      ui.mode = "defend"; ui.defend = { req, chosen: new Set(), seq: ++defendSeq };
+      try { window.SFX?.gongSound(); } catch (e) {} // you're under attack: sound the gong too
+      renderGame();
+    }
     else if (req.kind === "exchange") showExchangeModal(req);
     else if (req.kind === "pickCard") showPickCardModal(req);
     else if (req.kind === "buyOffer") showBuyModal(req);
@@ -1249,13 +1322,25 @@
     if (ui.mode === "defend" && ui.defend) {
       if (!ui.defend.req.usable.includes(card.uid)) return flash();
       const ch = ui.defend.chosen;
-      if (ch.has(card.uid)) ch.delete(card.uid);
+      if (ch.has(card.uid)) {
+        ch.delete(card.uid);
+        // Took the Null Ward back: drop armor that only fit because the element was gone.
+        if (card.neutralize) {
+          const keep = new Set(validArmor(pickedArmor(), defElement()).map((c) => c.uid));
+          for (const c of pickedArmor()) if (!keep.has(c.uid)) ch.delete(c.uid);
+        }
+      }
       else if (ui.defend.req.oneDefense && ch.size >= 1) return flash(); // Flash: only one card
       else if (isGuard(card)) {
         if (mpCost([...pickedGuards(), card]) > (self?.mp ?? 0)) return flash(); // not enough MP
         ch.add(card.uid);
       } else if (canStack([...pickedArmor(), card], card.neutralize ? "none" : defElement())) ch.add(card.uid);
-      else return flash(); // mixed elements can't be stacked against this attack
+      else {
+        // Armor that only works once the element is stripped: pick a held Null Ward with it.
+        const nul = nullHelper(card);
+        if (!nul) return flash(); // mixed elements can't be stacked against this attack
+        ch.add(nul.uid); ch.add(card.uid);
+      }
       return renderGame();
     }
     if (!ui.req || ui.req.kind !== "turn" || !self) return;
@@ -1313,6 +1398,12 @@
   // The attack's element as you'll face it (none, once you've picked a Null Ward).
   const defElement = () => (pickedArmor().some((c) => c.neutralize) ? "none" : ui.defend.req.element);
   const pickedGuards = () => pickedCards().filter(isGuard);
+  // An unpicked Null Ward in your hand that would let `card` join your defense, if any.
+  function nullHelper(card) {
+    if (ui.defend.req.oneDefense || card.type !== "armor" || card.neutralize) return null;
+    const nul = (me()?.hand || []).find((c) => c.neutralize && ui.defend.req.usable.includes(c.uid) && !ui.defend.chosen.has(c.uid));
+    return nul && canStack([...pickedArmor(), nul, card], "none") ? nul : null;
+  }
   function defendSummary() {
     const { req } = ui.defend;
     const guards = pickedGuards();
@@ -1465,7 +1556,7 @@
     $("#stage-left").innerHTML = ""; $("#stage-right").innerHTML = "";
   }
   function onGameStart() {
-    resetUi(); clearLog(); hideModal(); resetBoard(); showScreen("game"); bumpCounter();
+    resetUi(); clearLog(); hideModal(); resetBoard(); showScreen("game"); bumpCounter(); renderChat();
   }
 
   function renderLobby(players) {
@@ -1516,7 +1607,7 @@
   function compactStat(c) {
     if (c.type === "weapon") return (c.addon ? `+${c.power} ATK` : `ATK ${c.power}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
     if (c.type === "armor") return `DEF ${c.defense}${c.magic ? " ✦" : ""}`;
-    if (c.type === "spell") return (c.boost ? `+${c.boost} ATK · ` : "") + `${c.mpCost || 0} MP`;
+    if (c.type === "spell") return (c.boost ? `+${c.boost} ATK · ` : "") + `${c.mpCost || 0} MP` + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
     return cardName(c); // items: their name
   }
   // Everything about a card, as hover text (for compact cards in your hand).
@@ -1525,7 +1616,7 @@
     const typeLabel = isMiracle(c) ? "Miracle" : c.type[0].toUpperCase() + c.type.slice(1);
     const stat = c.type === "weapon" ? `${c.addon ? "+" : ""}${c.power} ATK${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit)` : ""}`
       : c.type === "armor" ? `${c.defense} DEF${c.magic ? " (also blocks miracles)" : ""}`
-      : c.type === "spell" ? `${c.mpCost || 0} MP` : "";
+      : c.type === "spell" ? `${c.mpCost || 0} MP${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit each enemy)` : ""}` : "";
     const plain = (h) => String(h).replace(/<[^>]*>/g, "");
     const effects = [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "),
       c.reflect && "Reflects attacks", c.pierce && "Passes through armor", c.onHit && `On hit: ${(STATUSES[c.onHit.status] || DISEASES[c.onHit.status])?.label || c.onHit.status}`,
@@ -1548,7 +1639,7 @@
     let stat = "";
     if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
-    if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP`;
+    if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
     const tags = [c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
     const effects = [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
@@ -1574,6 +1665,13 @@
     const info = el("div", "detail-text");
     for (const line of lines) if (line.trim()) info.append(el("div", "detail-line", esc(line)));
     box.append(info);
+  }
+
+  // The miracles a player has learned, as small name chips.
+  function miracleRow(p) {
+    if (!p.miracles?.length) return "";
+    return `<div class="prow miracle-row">${p.miracles.map((c) =>
+      `<span class="mchip" data-uid="${esc(String(c.uid))}">${esc(c.name)}</span>`).join("")}</div>`;
   }
 
   // The guardian attached to a player (hover to see its moves).
@@ -1624,7 +1722,14 @@
           <span class="st-gold" data-tip="Gold (max ${C.maxGold ?? 99})">💰 ${p.gold}</span>
         </div>
         <div class="prow"><span data-tip="Learned miracles">✨ ${p.miracleCount ?? 0}</span> &nbsp; ${statuses}</div>
+        ${miracleRow(p)}
         ${guardianRow(p)}`;
+      // Hover a learned miracle to see its card in the detail panel.
+      d.querySelectorAll(".mchip").forEach((ch) => {
+        const c = (p.miracles || []).find((m) => String(m.uid) === ch.dataset.uid);
+        ch.onmouseenter = () => showCardDetail(c);
+        ch.onmouseleave = () => showCardDetail(null);
+      });
     }
   }
 
@@ -1788,6 +1893,14 @@
     const armed = (ui.mode === "target" && !!ui.selected) || (ui.mode === "defend" && !!ui.defend);
     L.classList.toggle("armed", armed);
     L.onclick = !armed ? null : ui.mode === "defend" ? confirmDefend : confirmPlay;
+
+    // Light up your side when it's on you: green for your turn, red when you must defend.
+    const mustDefend = ui.mode === "defend" && !!ui.defend;
+    const mustAct = !mustDefend && ui.req?.kind === "turn" && ["pick", "target", "discard"].includes(ui.mode);
+    L.classList.toggle("cue-attack", mustAct);
+    L.classList.toggle("cue-defend", mustDefend);
+    if (mustAct || mustDefend) L.dataset.cue = mustDefend ? "DEFEND!" : "YOUR TURN";
+    else delete L.dataset.cue;
   }
 
   let apocShown = false;
@@ -1841,7 +1954,8 @@
         if (!ui.defend.req.usable.includes(c.uid)) return false;
         if (ui.defend.chosen.has(c.uid)) return true;
         if (ui.defend.req.oneDefense && ui.defend.chosen.size >= 1) return false; // Flash
-        return isGuard(c) ? mpCost([...pickedGuards(), c]) <= (self?.mp ?? 0) : canStack([...pickedArmor(), c], c.neutralize ? "none" : defElement());
+        return isGuard(c) ? mpCost([...pickedGuards(), c]) <= (self?.mp ?? 0)
+          : canStack([...pickedArmor(), c], c.neutralize ? "none" : defElement()) || !!nullHelper(c);
       }
       if (!active) return false;
       if (ui.mode === "discard") return !learned && canDiscard(c);
@@ -1977,6 +2091,7 @@
         <li><b>Drawing</b>: casting a miracle gives u a new card, unless ur hand is already at ${C.maxHand}.</li>
         <li><b>Protection</b>: learned miracles can't be stolen or bought. Unlearned ones are worth 0 gold when sold or bought.</li>
         <li><b>Timing</b>: attacks, heals and weapon boosts are cast on ur turn (add a boost to a weapon like a +ATK card). Defensive ones are cast when ur attacked.</li>
+        <li><b>Hitting everyone</b>: a miracle that hits every enemy rolls its % chance for each enemy, so some may dodge it.</li>
         <li><b>Elements</b>: attack miracles follow the normal element rules and can be bounced back by 💠 armor.</li>
       </ul>
       <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
@@ -2111,6 +2226,12 @@
     broadcastLobby();
   };
   $("#start-btn").onclick = startGame;
+  $("#chat-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inp = $("#chat-input");
+    sendChat(inp.value); inp.value = "";
+  });
+  for (const b of document.querySelectorAll(".chat-tab")) b.onclick = () => { chat.room = b.dataset.room; renderChat(); $("#chat-input").focus(); };
   $("#copy-code").onclick = () => { if (net.code) navigator.clipboard?.writeText(net.code); };
   const link = (id, fn) => { $(id).onclick = (e) => { e.preventDefault(); fn(); }; };
   link("#nav-home", () => window.scrollTo(0, 0));

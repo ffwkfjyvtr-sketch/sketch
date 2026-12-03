@@ -121,7 +121,12 @@
     if (volume <= 0) return;
     const a = audio(); if (!a) return;
     const t = a.currentTime, base = 98;
-    burst(a, t, "lowpass", 260, 0.7, 0.35, 0.06);               // mallet thump
+    // Louder than the other sounds, so you notice it's on you. A compressor keeps it from clipping.
+    const out = a.createDynamicsCompressor();
+    out.threshold.value = -10; out.knee.value = 6; out.ratio.value = 6; out.attack.value = 0.003; out.release.value = 0.25;
+    const boost = a.createGain(); boost.gain.value = 2.2;
+    out.connect(boost).connect(master);
+    burst(a, t, "lowpass", 260, 0.7, 0.6, 0.06);                // mallet thump
     const partials = [[1, 0.5, 2.6], [1.47, 0.28, 2.0], [2.09, 0.2, 1.6], [2.76, 0.12, 1.2], [3.9, 0.07, 0.8], [5.4, 0.04, 0.5]];
     for (const [ratio, level, len] of partials) {
       const o = a.createOscillator(); o.type = "sine";
@@ -133,9 +138,9 @@
       lfo.connect(lg).connect(o.frequency);
       const g = a.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(level * 0.55, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(level * 0.9, t + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      o.connect(g).connect(master);
+      o.connect(g).connect(out);
       o.start(t); o.stop(t + len + 0.05); lfo.start(t); lfo.stop(t + len + 0.05);
     }
   }
