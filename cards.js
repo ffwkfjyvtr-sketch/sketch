@@ -1,5 +1,5 @@
 // =====================================================================
-//  RELIC BRAWL — GAME DATA
+//  SKETCH — GAME DATA
 //  Everything in this file is meant to be edited. Add cards, tweak
 //  numbers, invent new effects and statuses. Reload the page to play.
 // =====================================================================

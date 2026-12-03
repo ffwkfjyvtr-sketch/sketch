@@ -1,5 +1,5 @@
 // =====================================================================
-//  RELIC BRAWL — ENGINE + ONLINE PLAY
+//  SKETCH — ENGINE + ONLINE PLAY
 //  The host's browser runs the game. Friends connect peer-to-peer with a
 //  room code; they send their choices and receive the game state.
 //  Content lives in cards.js.
@@ -11,7 +11,7 @@
   const STATUSES = window.STATUSES;
   const EFFECTS = window.EFFECTS;
 
-  const ROOM_PREFIX = "relicbrawl-v1-";
+  const ROOM_PREFIX = "sketch-v1-";
   const MAX_PLAYERS = 8;
   const COLORS = ["#7dd3fc", "#fca5a5", "#86efac", "#fcd34d", "#c4b5fd", "#f9a8d4", "#fdba74", "#5eead4"];
   const BOT_NAMES = C.players.filter((p) => !p.human).map((p) => p.name).concat(["Vex", "Mira", "Tok", "Ash", "Juno", "Kael"]);
@@ -832,7 +832,7 @@
     t.append(x);
     return t;
   }
-  function openModal(title = "Relic Brawl") {
+  function openModal(title = "Sketch") {
     $("#modal").classList.remove("hidden");
     const b = $("#modal-box"); b.innerHTML = "";
     b.append(winTitle(title));

@@ -1,4 +1,4 @@
-# Relic Brawl
+# Sketch
 
 A card battle game you play in the browser, online with friends or against bots.
 

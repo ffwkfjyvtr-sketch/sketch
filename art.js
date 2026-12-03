@@ -1,5 +1,5 @@
 // =====================================================================
-//  RELIC BRAWL — CARD PAINTINGS
+//  SKETCH — CARD PAINTINGS
 //  Every card's artwork is a small hand-built SVG scene, run through a
 //  "brush" filter + grain + vignette so it reads like a painting.
 //
