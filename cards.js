@@ -138,6 +138,8 @@ window.EFFECTS = {
 // target "random_enemy": the card hits a random enemy (no aiming).
 // Optional on armor: neutralize: true (when used to defend, the attack loses its element).
 // Optional on any card: needsGuardian: true (can only target a player who has a guardian).
+// Optional on weapons: lastShot: { power, hit } (if you die with it in hand, it fires
+//   once at whoever killed you, or a random enemy, with that ATK and hit chance).
 // Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
 //
 //
@@ -244,30 +246,33 @@ window.CARDS = [
   { id: "glowstaff",   name: "Glow Staff",       type: "weapon", power: 4,  element: "light", weight: 2, price: 5 },
   { id: "lightningdagger", name: "Lightning Dagger", type: "weapon", power: 3, element: "light", weight: 3, price: 15,
     onHit: { status: "flash", turns: 3 }, desc: "Inflicts Flash on hit (3 turns)." },
+  { id: "fuckyoubow", name: "Fuck You Bow", type: "weapon", power: 1, element: "light", hit: 0.3, weight: 1, price: 15,
+    lastShot: { power: 30, hit: 0.75 },
+    desc: "If you die with it in hand: one last shot, 75% to hit for 30 ATK Light at whoever killed you." },
 
   // ----- Armor -----
-  { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 7, price: 3 },
-  { id: "vest",      name: "Leather Vest",   type: "armor", defense: 2, element: "none",  weight: 5, price: 2 },
-  { id: "plate",     name: "Iron Plate",     type: "armor", defense: 6, element: "none",  weight: 5,  price: 6 },
+  { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 8, price: 3 },
+  { id: "vest",      name: "Leather Vest",   type: "armor", defense: 2, element: "none",  weight: 6, price: 2 },
+  { id: "plate",     name: "Iron Plate",     type: "armor", defense: 6, element: "none",  weight: 6,  price: 6 },
   { id: "tower",     name: "Tower Shield",   type: "armor", defense: 9, element: "none",  weight: 3,  price: 9 },
   { id: "cloak_f",   name: "Salamander Cloak", type: "armor", defense: 3, element: "fire",  weight: 4, price: 7, magic: true },
   { id: "cloak_w",   name: "Tide Buckler",   type: "armor", defense: 3, element: "water", weight: 4, price: 7, magic: true },
   { id: "cloak_e",   name: "Rootguard",      type: "armor", defense: 3, element: "earth", weight: 4, price: 7, magic: true },
   { id: "cloak_a",   name: "Barkskin Mantle", type: "armor", defense: 3, element: "wood",  weight: 4, price: 7, magic: true },
-  { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 4, price: 7,
+  { id: "rune",      name: "Rune Ward",      type: "armor", defense: 5, element: "none",  weight: 5, price: 7,
     magic: true, desc: "Also blocks miracles." },
   { id: "mirror",    name: "Mirror Charm",   type: "armor", defense: 0, element: "light", weight: 3, price: 12, magic: true, reflect: true, art: "💠" },
 
   // filler armor: price ~ DEF (elemental a bit more, Light the most)
-  { id: "cap",          name: "Padded Cap",      type: "armor", defense: 1,  element: "none",  weight: 4, price: 1 },
-  { id: "chainshirt",   name: "Chain Shirt",     type: "armor", defense: 4,  element: "none",  weight: 5, price: 4 },
-  { id: "helm",         name: "Steel Helm",      type: "armor", defense: 5,  element: "none",  weight: 4, price: 5 },
+  { id: "cap",          name: "Padded Cap",      type: "armor", defense: 1,  element: "none",  weight: 5, price: 1 },
+  { id: "chainshirt",   name: "Chain Shirt",     type: "armor", defense: 4,  element: "none",  weight: 6, price: 4 },
+  { id: "helm",         name: "Steel Helm",      type: "armor", defense: 5,  element: "none",  weight: 5, price: 5 },
   { id: "knightshield", name: "Knight's Shield", type: "armor", defense: 7,  element: "none",  weight: 3, price: 7 },
   { id: "fortress",     name: "Fortress Plate",  type: "armor", defense: 10, element: "none",  weight: 1, price: 10 },
-  { id: "coralshield",  name: "Coral Shield",    type: "armor", defense: 5,  element: "water", weight: 3, price: 7 },
-  { id: "emberguard",   name: "Ember Guard",     type: "armor", defense: 5,  element: "fire",  weight: 3, price: 7 },
-  { id: "oakshield",    name: "Oakbark Shield",  type: "armor", defense: 5,  element: "wood",  weight: 3, price: 7 },
-  { id: "stonebulwark", name: "Stone Bulwark",   type: "armor", defense: 5,  element: "earth", weight: 3, price: 7 },
+  { id: "coralshield",  name: "Coral Shield",    type: "armor", defense: 5,  element: "water", weight: 4, price: 7 },
+  { id: "emberguard",   name: "Ember Guard",     type: "armor", defense: 5,  element: "fire",  weight: 4, price: 7 },
+  { id: "oakshield",    name: "Oakbark Shield",  type: "armor", defense: 5,  element: "wood",  weight: 4, price: 7 },
+  { id: "stonebulwark", name: "Stone Bulwark",   type: "armor", defense: 5,  element: "earth", weight: 4, price: 7 },
   { id: "haloward",     name: "Halo Ward",       type: "armor", defense: 3,  element: "light", weight: 1, price: 8 },
 
   { id: "nullward",     name: "Null Ward",       type: "armor", defense: 0,  element: "none",  weight: 3, price: 15, magic: true,

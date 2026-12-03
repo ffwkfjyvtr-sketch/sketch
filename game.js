@@ -173,7 +173,7 @@
   // =================================================================
   //  HOST: game state & engine
   // =================================================================
-  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set(), turnCount: 0, apocalypseAt: 0, demonQueue: [] };
+  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set(), turnCount: 0, apocalypseAt: 0, demonQueue: [], deathQueue: [] };
   // Host's lobby settings (sent to everyone in the lobby).
   const settings = { apocalypseTurn: C.apocalypseTurn ?? 0 };
   let uid = 0;
@@ -206,6 +206,10 @@
   // Demons are queued when a card is received, then played out one at a time
   // at the next safe moment so players can see what's happening.
   async function flushDemons() {
+    while (state.deathQueue.length) {
+      const { p, card, killer } = state.deathQueue.shift();
+      if (!state.over) await lastShot(p, card, killer);
+    }
     while (state.demonQueue.length) {
       const { p, d } = state.demonQueue.shift();
       if (!p.alive || state.over) continue;
@@ -213,6 +217,19 @@
       if (p.alive) give(p, 1); // then another card (which can be a demon too)
       sync();
     }
+  }
+  // A dead player's last-shot weapon fires at their killer (or a random enemy if that's not possible).
+  async function lastShot(p, card, killer) {
+    const enemies = enemiesOf(p);
+    const t = killer && killer !== p && killer.alive && !sameTeam(p, killer) ? killer : enemies.length ? pick(enemies) : null;
+    if (!t) return;
+    const { power, hit } = card.lastShot;
+    log(`🏹 ${nm(p)} fires ${esc(cardName(card))} with their last breath!`, "big");
+    fx("play", { player: p.id, targets: [t.id], cards: [strip(card)], power, element: card.element || "none" });
+    sync();
+    await sleep(C.fxDelay ?? 900);
+    if (hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= hit) { log(`${nm(t)} avoids it.`); return; }
+    await attack(p, t, power, card.element || "none", { weapon: true, cards: [strip(card)] });
   }
   async function resolveDemon(p, d) {
     fx("demon", { target: p.id, demon: d.id }); // 1. it appears on the battlefield and laughs
@@ -342,6 +359,8 @@
     if (t.guardian) { state.retiredGuardians.add(t.guardian); t.guardian = null; } // gone for the rest of the game
     fx("ko", { target: t.id });
     log(`💀 ${nm(t)} has fallen!`, "big");
+    // Last-shot weapons (Fuck You Bow) fire once from beyond the grave, at the next safe moment.
+    for (const c of t.hand) if (c.lastShot) state.deathQueue.push({ p: t, card: c, killer: src });
     if (src && src !== t && src.alive && t.gold > 0) {
       log(`${nm(src)} loots ${t.gold} gold.`);
       src.gold += t.gold; t.gold = 0;
@@ -869,14 +888,14 @@
     setLobbyStatus("");
     state.gameId++;
     state.players = lobby.map((b) => ({
-      id: b.id, name: b.name, color: b.color, team: b.team, kind: b.kind, conn: b.conn || null,
+      id: b.id, name: b.name, color: b.color, team: b.team, kind: b.kind, conn: b.conn || null, token: b.token || null,
       hp: C.startHP, mp: C.startMP, gold: C.startGold, hand: [], miracles: [], status: {}, disease: null, guardian: null, alive: true,
     }));
     state.apocalypse = false; // reset before dealing, so starting hands are never demons
     state.players.forEach((p) => give(p, C.startHand));
     state.turn = Math.floor(Math.random() * state.players.length);
     state.round = 1; state.over = false; state.current = null; state.running = true; state.apocalypse = false; state.retiredGuardians = new Set();
-    state.turnCount = 0; state.apocalypseAt = settings.apocalypseTurn || 0; state.demonQueue = [];
+    state.turnCount = 0; state.apocalypseAt = settings.apocalypseTurn || 0; state.demonQueue = []; state.deathQueue = [];
     broadcast({ t: "start" });
     onGameStart();
     log("A new brawl begins!", "big");
@@ -894,11 +913,13 @@
   // =================================================================
   //  AI
   // =================================================================
-  function offenseScore(c) {
+  function offenseScore(c, enemyCount = 2) {
     let s = 0;
     if (c.type === "weapon") s = c.power + (c.pierce ? 3 : 0) + (c.onHit ? 2 : 0);
     else for (const e of c.effects || []) s += e.kind === "damage" || e.kind === "drain" ? e.amount : e.kind === "status" ? 4 : 2;
-    if (cardTarget(c) === "all_enemies") s *= 1.8;
+    // Hits every enemy: worth the expected number of hits (enemies × hit chance).
+    if (c.lastShot) s -= 5; // bots hold on to it for the last shot
+    if (cardTarget(c) === "all_enemies") s *= c.hit != null ? Math.max(1, enemyCount) * c.hit : 1.8;
     return s;
   }
   const healAmount = (c) => (c.effects || []).filter((e) => e.kind === "heal").reduce((s, e) => s + e.amount, 0);
@@ -956,7 +977,7 @@
     if (remedy) return use(remedy);
 
     const offensive = usable.filter((c) => cardTarget(c) !== "self" && (!c.needsGuardian || enemies.some((e) => e.guardian)))
-      .sort((a, b) => offenseScore(b) - offenseScore(a));
+      .sort((a, b) => offenseScore(b, enemies.length) - offenseScore(a, enemies.length));
     if (offensive.length && enemies.length) {
       const card = offensive[0];
       let target = null;
@@ -1075,12 +1096,13 @@
     if (msg.t === "hello") {
       if (conn._player) return;
       const reject = (reason) => { send(conn, { t: "reject", reason }); setTimeout(() => conn.close(), 500); };
+      if (msg.rejoin && rejoinPlayer(conn, msg.rejoin)) return; // someone coming back after a crash / closed tab
       if (state.running) return reject("That game has already started.");
       if (lobby.length >= MAX_PLAYERS) return reject("That room is full.");
-      const p = { id: nextId++, name: cleanName(msg.name) || "Player", color: nextColor(), team: null, kind: "remote", conn };
+      const p = { id: nextId++, name: cleanName(msg.name) || "Player", color: nextColor(), team: null, kind: "remote", conn, token: makeToken() };
       conn._player = p;
       lobby.push(p);
-      send(conn, { t: "welcome", id: p.id, code: net.code });
+      send(conn, { t: "welcome", id: p.id, code: net.code, token: p.token });
       broadcastLobby();
     } else if (msg.t === "chat") {
       const now = Date.now();
@@ -1093,6 +1115,49 @@
       net.pending.delete(msg.id);
       pend.res(msg.ans);
     }
+  }
+
+  // Secret per player, kept in their browser, so only they can take their seat back.
+  function makeToken() {
+    const a = new Uint32Array(4);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return Array.from(a, (n) => n.toString(36)).join("");
+  }
+
+  // A player reconnecting (closed tab, crash, lost connection) gets their seat
+  // back: same id, team and cards. The bot that stood in for them steps aside.
+  function rejoinPlayer(conn, r) {
+    const id = Number(r.id), token = String(r.token || "");
+    if (!token) return false;
+    let lp = lobby.find((x) => x.id === id && x.kind === "remote" && x.token === token);
+    const gp = state.running ? state.players.find((x) => x.id === id && x.token === token) : null;
+    if (!lp && !gp) return false;
+    if (lp) {
+      // Still listed under the old connection (the drop wasn't noticed yet): swap it.
+      const old = lp.conn;
+      if (old && old !== conn) { old._player = null; try { old.close(); } catch (e) { /* ignore */ } }
+      lp.conn = conn;
+    } else {
+      lp = { id: gp.id, name: gp.name, color: gp.color, team: gp.team, kind: "remote", conn, token };
+      lobby.push(lp);
+    }
+    conn._player = lp;
+    if (!state.running) {
+      send(conn, { t: "welcome", id, code: net.code, token });
+      broadcastLobby();
+      return true;
+    }
+    const wasBot = gp.kind === "ai";
+    gp.kind = "remote"; gp.conn = conn;
+    send(conn, { t: "welcome", id, code: net.code, token, rejoined: true });
+    send(conn, { t: "start" });
+    log(`🔌 ${nm(gp)} reconnected${wasBot ? " and takes over from the bot" : ""}.`);
+    sync();
+    // Anything they were being asked (their turn, a block) goes to the new connection.
+    for (const [pid, pend] of net.pending) {
+      if (pend.player === gp) { pend.conn = conn; send(conn, { t: "ask", id: pid, req: pend.req }); }
+    }
+    return true;
   }
 
   function onHostDisconnect(conn) {
@@ -1115,32 +1180,83 @@
   // =================================================================
   //  Networking: client side
   // =================================================================
-  function joinGame(name, code) {
+  // rejoin = { id, token } to take back your seat; onFail = called if it doesn't connect.
+  function joinGame(name, code, rejoin = null, onFail = null) {
     if (!window.Peer) return setStartStatus("Couldn't load PeerJS. Check your internet connection.");
     if (!/^[A-Z0-9]{5}$/.test(code)) return setStartStatus("Enter the 5-character room code.");
-    net.role = "client";
-    setStartStatus("Connecting…");
+    net.role = "client"; net.myName = name; net.rejoining = !!rejoin;
+    setStartStatus(rejoin ? "Rejoining…" : "Connecting…");
+    const attempt = { done: false };
+    net.joinAttempt = attempt;
     const peer = new Peer();
     net.peer = peer;
+    const fail = (text) => {
+      if (attempt.done || net.joinAttempt !== attempt) return;
+      attempt.done = true;
+      try { peer.destroy(); } catch (e) { /* ignore */ }
+      if (onFail) return onFail();
+      net.role = null;
+      setStartStatus(text);
+    };
+    setTimeout(() => fail("Couldn't reach that game."), 10000);
     peer.on("open", () => {
       const conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
       net.hostConn = conn;
-      conn.on("open", () => send(conn, { t: "hello", name }));
+      conn.on("open", () => send(conn, { t: "hello", name, rejoin }));
       conn.on("data", onClientData);
-      conn.on("close", hostGone);
+      conn.on("close", () => {
+        if (net.hostConn !== conn) return;
+        if (!attempt.done) fail("Couldn't reach that game.");
+        else hostGone();
+      });
     });
     peer.on("error", (err) => {
-      setStartStatus(err.type === "peer-unavailable" ? "No game found with that code." : `Connection error (${err.type}).`);
-      if (!net.myId) { try { peer.destroy(); } catch (e) { /* ignore */ } net.role = null; }
+      if (attempt.done) return;
+      fail(err.type === "peer-unavailable" ? "No game found with that code." : `Connection error (${err.type}).`);
     });
+  }
+
+  // Your seat in the last game you joined, so you can get back in after a crash.
+  const SESSION_KEY = "sketch-session", SESSION_MAX_AGE = 3 * 3600 * 1000;
+  function saveSession(s) { try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...s, at: Date.now() })); } catch (e) { /* ignore */ } }
+  function loadSession() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      return s && s.token && Date.now() - s.at < SESSION_MAX_AGE ? s : null;
+    } catch (e) { return null; }
+  }
+  function clearSession() { try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ } showRejoinButton(); }
+  function touchSession() {
+    const s = loadSession();
+    if (s && Date.now() - s.at > 15000) saveSession(s);
+  }
+  function showRejoinButton() {
+    const s = loadSession(), btn = $("#rejoin-btn");
+    if (!btn) return;
+    btn.classList.toggle("hidden", !s);
+    if (s) btn.textContent = `Rejoin room ${s.code} as ${s.name}`;
+  }
+  function rejoinSaved() {
+    const s = loadSession();
+    if (!s) return showRejoinButton();
+    joinGame(s.name, s.code, { id: s.id, token: s.token });
   }
 
   function onClientData(msg) {
     net.hostSeen = Date.now();
     if (!msg || typeof msg !== "object") return;
     switch (msg.t) {
-      case "welcome": net.myId = msg.id; net.code = msg.code; clearChat(); showScreen("lobby"); break;
+      case "welcome":
+        if (net.joinAttempt) net.joinAttempt.done = true;
+        net.myId = msg.id; net.code = msg.code; net.hostLost = false; net.hostSeen = Date.now();
+        if (msg.token) saveSession({ code: msg.code, id: msg.id, token: msg.token, name: net.myName });
+        hideModal(); setStartStatus("");
+        if (msg.rejoined) resetUi(); // back in a running game: the host sends the board next
+        else { clearChat(); showScreen("lobby"); }
+        break;
       case "reject":
+        if (net.joinAttempt) net.joinAttempt.done = true;
+        if (net.rejoining) clearSession(); // that seat is gone
         net.role = null; net.myId = null;
         try { net.peer.destroy(); } catch (e) { /* ignore */ }
         resetUi(); hideModal(); setStartStatus(msg.reason); showScreen("start"); break;
@@ -1149,7 +1265,7 @@
         if (msg.settings) Object.assign(settings, msg.settings);
         resetUi(); hideModal(); showScreen("lobby"); renderLobby(msg.players); break;
       case "start": onGameStart(); break;
-      case "state": view = msg.s; renderGame(); break;
+      case "state": view = msg.s; renderGame(); touchSession(); break;
       case "log": appendLog(msg.html, msg.cls); break;
       case "fx": playFx(msg.kind, msg.data || {}); break;
       case "ask": showRequest(msg.req, (ans) => send(net.hostConn, { t: "answer", id: msg.id, ans })); break;
@@ -1219,10 +1335,27 @@
   function hostGone() {
     if (net.role !== "client" || net.hostLost) return;
     net.hostLost = true;
+    const s = loadSession();
+    if (!s || s.code !== net.code) return showHostLeft();
+    net.myId = null; // no heartbeat while reconnecting
+    reconnectLoop(s, 0);
+  }
+  // Lost the host: try to get back in a few times before giving up.
+  const RECONNECT_TRIES = 8;
+  function reconnectLoop(s, n) {
+    if (n >= RECONNECT_TRIES) return showHostLeft();
+    const box = openModal("Connection lost");
+    box.append(el("div", "modal-title", "🔌 Connection lost"),
+      el("div", "modal-sub", `Reconnecting… (try ${n + 1} of ${RECONNECT_TRIES})`));
+    try { net.peer?.destroy(); } catch (e) { /* ignore */ }
+    joinGame(s.name, s.code, { id: s.id, token: s.token }, () => setTimeout(() => reconnectLoop(s, n + 1), 3000));
+  }
+  function showHostLeft() {
     const box = openModal("Connection lost");
     const btn = el("button", "btn", "Back to start");
     btn.onclick = () => location.reload();
-    box.append(el("div", "modal-title", "😢 The host left the game."), btn);
+    box.append(el("div", "modal-title", "😢 Lost the connection to the host."),
+      el("div", "modal-sub", "If the game is still going, you can rejoin from the start screen."), btn);
   }
 
   // =================================================================
@@ -2218,6 +2351,8 @@
   $("#host-btn").onclick = () => { const n = getName(); if (n) startHosting(n); };
   $("#join-btn").onclick = () => { const n = getName(); if (n) joinGame(n, $("#code-input").value.trim().toUpperCase()); };
   $("#code-input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#join-btn").click(); });
+  $("#rejoin-btn").onclick = rejoinSaved;
+  showRejoinButton();
   $("#add-bot").onclick = () => {
     if (lobby.length >= MAX_PLAYERS) return setLobbyStatus("The room is full.");
     const used = new Set(lobby.map((p) => p.name));
