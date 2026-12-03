@@ -10,12 +10,17 @@ window.GAME_CONFIG = {
   maxHP: 99,
   startMP: 8,
   maxMP: 30,
+  maxGold: 99,           // most money (gold) a player can hold
   mpRegen: 1,            // MP gained at the start of each of your turns
   startGold: 10,
   startHand: 7,          // cards dealt at the start
   drawPerUsedCard: 1,    // base rule: every card you use (incl. combo add-ons and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
-  maxHand: 10,
+  maxHand: 18,           // casting a miracle gives a card unless your hand is at this size
+  maxMiracles: 6,        // learned miracles you can know; learning one more forgets the oldest
+  diseaseWorsenChance: 0.05, // chance per turn that a disease gets worse on its own
+  apocalypseRound: 0,    // round the Apocalypse starts (0 = never; cards can also start it with api.startApocalypse())
+  demonChance: 0.25,     // during the Apocalypse, chance each new card is a demon (cards marked demon: true)
   merchantChance: 0.18,  // chance a merchant visits at the start of a turn
   merchantOffers: 3,
   aiDelay: 700,          // ms the AI "thinks"
@@ -64,7 +69,23 @@ window.STATUSES = {
   regen:  { icon: "💚", label: "Regen",  onTurnStart: (p, api) => api.heal(p, 3) },
   freeze: { icon: "❄️", label: "Frozen", skipTurn: true },
   curse:  { icon: "🕯️", label: "Cursed", blocksSpells: true },
-  fog:    { icon: "🌫️", label: "Fog",    misdirect: true },   // your single-target cards hit a random player
+  fog:    { icon: "🌫️", label: "Fog",    misdirect: true, blind: true }, // can't see other players; cards used on an enemy hit a random player
+  flash:  { icon: "⚡", label: "Flash",  oneDefense: true },  // only one card (armor or miracle) when defending
+  dream:  { icon: "💤", label: "Dream",  dream: true },       // each card you're given has a 50% chance to look like another card
+  darkcloud: { icon: "☁️", label: "Dark Cloud", sureHit: true }, // chance-based (%ATK) effects aimed at you always hit
+};
+
+// ---------- Diseases ----------
+// Four stages of one disease (a player has at most one). Each turn it has a
+// small chance to worsen on its own (diseaseWorsenChance), and catching a
+// disease while already sick also worsens it. Worsening Heaven drops HP to 0.
+// Give one with the "disease" effect: { kind: "disease", stage: "cold" }.
+// Cure it with { kind: "cleanse", status: "disease" } (or a full cleanse).
+window.DISEASES = {
+  cold:   { icon: "🤧", label: "Cold",   next: "fever",  onTurnStart: (p, api) => api.dealDamage(p, 1, null, "Cold") },
+  fever:  { icon: "🤒", label: "Fever",  next: "hell",   onTurnStart: (p, api) => api.dealDamage(p, 2, null, "Fever") },
+  hell:   { icon: "😈", label: "Hell",   next: "heaven", onTurnStart: (p, api) => api.dealDamage(p, 5, null, "Hell") },
+  heaven: { icon: "😇", label: "Heaven", next: null,     onTurnStart: (p, api) => api.heal(p, 5) },
 };
 
 // ---------- Effects used by spells and items ----------
@@ -79,6 +100,10 @@ window.EFFECTS = {
   draw:       (api, u, t, e) => api.draw(t, e.amount),
   status:     (api, u, t, e) => api.addStatus(t, e.status, e.turns),
   cleanse:    (api, u, t, e) => api.cleanse(t, e.status), // no e.status = remove all
+  disease:    (api, u, t, e) => api.infect(t, e.stage || "cold"),
+  exchange:   (api, u, t, e) => api.exchange(u),   // move points between HP, MP and gold (1:1:1)
+  sell:       (api, u, t, e) => api.sell(u, t),    // make an enemy buy one of your cards
+  buy:        (api, u, t, e) => api.buy(u, t),     // reveal a random card of theirs and maybe buy it
   steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); t.gold -= g; u.gold += g; api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
   steal_card: (api, u, t, e) => {
     for (let i = 0; i < (e.amount || 1) && t.hand.length; i++) {
@@ -94,6 +119,8 @@ window.EFFECTS = {
 // frequency, default 10), price (merchant cost), desc (optional).
 //
 // Optional on any card: art (an emoji or short text shown on the card).
+// Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
+//                       demon: true (only drawn during the Apocalypse, see demonChance).
 //
 // weapon: power, element, target ("enemy" | "all_enemies"),
 //         pierce (ignores armor), onHit {status, turns, chance},
@@ -101,8 +128,15 @@ window.EFFECTS = {
 //                elements combine as described under Elements above)
 // armor:  defense, element, magic (can also block spells),
 //         reflect (bounces the whole attack back at the attacker)
-// spell:  mpCost, target ("enemy" | "self" | "all_enemies" | "any"), effects[]
+// spell (a "miracle", shown as <Name>): mpCost, target ("enemy" | "self" | "all_enemies" | "any"), effects[]
+//         Casting one learns it: it can be cast again on any later turn (MP permitting).
+//         boost: N           -> weapon boost: add it to a weapon combo for +N power (your turn)
+//         guard: {...}       -> defensive: used when you're attacked
+//            { defense: N, vs: "none" }    blocks N against no-element attacks
+//            { reflect: true, vs: "miracle" } bounces an attacking miracle back
 // item:   target, effects[]
+// Any effect can have chance: 0..1 (a %ATK effect), e.g. { kind: "status", status: "freeze", turns: 1, chance: 0.4 }.
+// Dark Cloud on the target makes it always hit.
 window.CARDS = [
   // ----- Weapons -----
   { id: "dagger",    name: "Rusty Dagger",   type: "weapon", power: 3, element: "none",  weight: 14, price: 3, addon: true, art: "🗡️" },
@@ -162,7 +196,20 @@ window.CARDS = [
   { id: "purify",    name: "Purify",         type: "spell", mpCost: 1, target: "self",        weight: 4, price: 4,
     effects: [{ kind: "cleanse" }], desc: "Remove all statuses." },
 
+  { id: "keenedge",  name: "Keen Edge",      type: "spell", mpCost: 3, boost: 4, weight: 5, price: 5,
+    desc: "Add to a weapon attack: +4 power." },
+  { id: "stillwall", name: "Stillwall",      type: "spell", mpCost: 3, guard: { defense: 8, vs: "none" }, weight: 5, price: 5,
+    desc: "When attacked: blocks 8 against no-element attacks." },
+  { id: "turnabout", name: "Turnabout",      type: "spell", mpCost: 5, guard: { reflect: true, vs: "miracle" }, weight: 3, price: 8,
+    desc: "When attacked by a miracle: bounce it back." },
+
   // ----- Items -----
+  { id: "exchange",  name: "Exchange",       type: "item", target: "self", selfOnly: true, weight: 5, price: 5, art: "⚖️",
+    effects: [{ kind: "exchange" }] },
+  { id: "sell",      name: "Sell",           type: "item", target: "enemy", weight: 5, price: 5, art: "🏷️",
+    effects: [{ kind: "sell" }] },
+  { id: "buy",       name: "Buy",            type: "item", target: "enemy", weight: 5, price: 5, art: "🛍️",
+    effects: [{ kind: "buy" }] },
   { id: "potion",    name: "Health Potion",  type: "item", target: "self",  weight: 10, price: 5,
     effects: [{ kind: "heal", amount: 8 }] },
   { id: "elixir",    name: "Elixir",         type: "item", target: "self",  weight: 3,  price: 12,

@@ -309,10 +309,15 @@ table.form td { padding: 4px 6px; }
 .card:hover:not(.disabled) .painting { filter: saturate(1.25) brightness(1.08); }
 .card .cstat { font-weight: bold; font-size: 12px; padding: 2px 4px; text-align: center; }
 .card .cdesc { padding: 1px 5px 4px; flex: 1; color: #222; font-size: 11.5px; line-height: 1.25; }
-.card.type-weapon { border-color: #b3332b; } .card.type-weapon .chead { background: linear-gradient(#d9594f, #a32c24); }
-.card.type-armor  { border-color: #2f62a8; } .card.type-armor  .chead { background: linear-gradient(#5b8fd6, #2c5ea3); }
-.card.type-spell  { border-color: #7a3fae; } .card.type-spell  .chead { background: linear-gradient(#a06bd1, #6c3399); }
-.card.type-item   { border-color: #3c7f31; } .card.type-item   .chead { background: linear-gradient(#6aa85d, #3c7333); }
+/* Cards are coloured by element. No element = colourless (grey). */
+.card.elc-none  { border-color: #8d8d88; background: #fbfaf6; } .card.elc-none  .chead { background: linear-gradient(#a9a9a3, #77776f); }
+.card.elc-fire  { border-color: #c0261f; background: #fff3f1; } .card.elc-fire  .chead { background: linear-gradient(#e8574f, #b11f19); }
+.card.elc-water { border-color: #1d63bf; background: #f1f6ff; } .card.elc-water .chead { background: linear-gradient(#4f93e6, #1a58ad); }
+.card.elc-wood  { border-color: #cf6f0c; background: #fff6ea; } .card.elc-wood  .chead { background: linear-gradient(#f29a3a, #c4680b); }
+.card.elc-earth { border-color: #6d6a63; background: #f5f4f1; } .card.elc-earth .chead { background: linear-gradient(#9a958b, #615d55); }
+.card.elc-light { border-color: #cfa90e; background: #fffbe6; } .card.elc-light .chead { background: linear-gradient(#fbe36a, #ddb817); color: #3a2c00; text-shadow: none; }
+.card.elc-dark  { border-color: #5e2591; background: #f6f0fb; } .card.elc-dark  .chead { background: linear-gradient(#8e55c4, #54208a); }
+.card .chead .el-chip { border-color: rgba(255,255,255,.55); }
 .card.selected { transform: translateY(-10px) !important; box-shadow: 0 0 0 3px var(--gold), 3px 5px 0 rgba(0,0,0,.35) !important; }
 .card.selected::after {
   content: "SELECTED"; position: absolute; top: -9px; left: 50%; transform: translateX(-50%);
@@ -436,3 +441,25 @@ table.form td { padding: 4px 6px; }
 .el-chip.el-light { color: #3a2c00; text-shadow: none; }
 .stage-total .el-chip { font-size: 10px; line-height: 15px; margin-left: 4px; }
 .info-text .el-chip { font-size: 10px; }
+
+/* ---------- learned miracles ---------- */
+.hand.miracles { min-height: 0; }
+.hand.miracles .stage-empty { padding: 4px 0; }
+.exchange-row { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; }
+
+/* ---------- the Pray card (first slot of your hand): plain and low-key ---------- */
+.card.pray-card {
+  border: 2px dashed #a9a9a3; background: transparent; box-shadow: none;
+  align-items: center; justify-content: center;
+}
+.card.pray-card .pray-label { font-size: 13px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #77776f; }
+.card.pray-card:hover:not(.disabled) { border-color: #77776f; background: rgba(255, 255, 255, .5); box-shadow: none; }
+.card.pray-card.disabled { opacity: .35; filter: none; }
+.card.pray-card.on { border-style: solid; border-color: #4a4a44; background: rgba(255, 255, 255, .6); }
+.card.pray-card.on .pray-label { color: #2a2a26; }
+/* Discard / Sacrifice slot: dark grey, at the end of your hand */
+.card.pray-card.discard-card { border: 2px solid #3d3d39; background: #55554f; }
+.card.pray-card.discard-card .pray-label { color: #d8d8d0; }
+.card.pray-card.discard-card:hover:not(.disabled) { background: #46463f; border-color: #2a2a26; }
+.card.pray-card.discard-card.on { background: #33332e; border-color: #1c1c19; }
+.card.pray-card.discard-card.on .pray-label { color: #fff; }

@@ -21,15 +21,18 @@ If a friend can't connect, it's usually a strict network such as some school, wo
 - Everyone starts with HP, MP and gold, plus a hand of cards. When your HP hits 0, you're out. The last player or team standing wins.
 - Every card you use (including combo add-ons and the armor you block with) is replaced with a new one.
 - Each turn you gain 1 MP, and then do **one** of these:
-  - **Use a card**: attack with a weapon, cast a spell (costs MP), or use an item.
+  - **Use a card**: attack with a weapon, cast a miracle (costs MP), or use an item.
   - **Combo**: after picking a weapon, click any **Combo add-on** weapons to stack their power onto it.
-  - **🙏 Pray**: draw 1 card.
-  - **Discard & draw**: swap a card you don't want.
+  - **🙏 Pray** (the first card in your hand): draw 1 card. Only allowed when you have no way to attack.
+  - **Discard** (the dark grey slot at the end of your hand): throw away any cards you choose except weapons, with nothing in return. Once the Apocalypse begins it becomes **Sacrifice**: you draw as many new cards as you throw away, and each has a 25% chance to be a demon.
+- Miracles (spell cards, shown as `<Name>`) cost MP. Casting one learns it: it moves to your Miracles panel and can be cast again on any later turn if you have the MP. You can know 6; learning a 7th forgets the oldest. Every cast gives you a card unless your hand is at 18. Learned miracles can't be stolen, and unlearned ones cost 0 gold at the merchant. Attacks, heals and weapon boosts (`boost: N`, added to a weapon combo) are cast on your turn; defensive ones (`guard`) when you're attacked.
 - When you're attacked, pick armor cards to block. Damage = attack − total defense. Only armor marked ✦ can block spells. 💠 armor sends the attack back at the attacker.
 - Elements: only armor that can block the attack's element counts. None: any armor. Fire: Water or Light. Water: Fire or Light. Wood: Earth or Light. Earth: Wood or Light. Light: Light only. Dark: any armor, but if even 1 damage gets through (from a weapon) the target's HP drops to 0, and Dark armor can't stop that.
 - Combining "+" weapons: the same element is kept; Light + Fire/Water/Wood/Earth becomes that element; any other mix (including Dark + anything) has no element. Stacked armor of mixed elements counts as no element, but Light fits with any.
 - Sometimes a merchant shows up and sells cards for gold. When you knock a player out, you take their gold.
-- Status effects: ☠️ Poison, 💚 Regen, ❄️ Frozen (skip your turn), 🕯️ Cursed (no spells), 🌫️ Fog (your attacks hit a random player).
+- Status effects: ☠️ Poison, 💚 Regen, ❄️ Frozen (skip your turn), 🕯️ Cursed (no miracles), 🌫️ Fog (you can't see other players, and cards you use on an enemy hit a random player), ⚡ Flash (only one card when defending), 💤 Dream (cards you're given may look like other cards), ☁️ Dark Cloud (chance-based attacks on you always hit).
+- Diseases: one disease with four stages, 🤧 Cold (1 damage per turn) → 🤒 Fever (2) → 😈 Hell (5) → 😇 Heaven (heals 5), and worsening Heaven drops HP to 0. Each turn it has a 5% chance to worsen, and catching another disease while sick worsens it. Cards give one with `{ kind: "disease", stage: "cold" }` and cure it with `{ kind: "cleanse", status: "disease" }`.
+- Any effect can have `chance: 0..1` to make it a %ATK effect.
 
 ## Adding a card
 Open `cards.js`, copy a line in the `CARDS` list, give it a new `id`, change the numbers, and reload the page. Examples:
@@ -62,7 +65,7 @@ Each card's painting is drawn in `art.js`. Every card has its own scene, listed 
 
 ## Adding a new effect or status
 - **Effect**: add a function to `EFFECTS` in `cards.js`, for example `shuffle: (api, user, target, e) => { ... }`. Then use `{ kind: "shuffle" }` in a card. These helpers are available: `api.attack`, `api.dealDamage`, `api.heal`, `api.gainMP`, `api.gainGold`, `api.addStatus`, `api.cleanse`, `api.draw`, `api.log`, `api.players()`.
-- **Status**: add an entry to `STATUSES`. It can use `onTurnStart(player, api)`, `skipTurn`, `blocksSpells` or `misdirect`.
+- **Status**: add an entry to `STATUSES`. It can use `onTurnStart(player, api)`, `skipTurn`, `blocksSpells`, `misdirect`, `blind`, `oneDefense`, `dream` or `sureHit`.
 
 ## Settings
 In `GAME_CONFIG` (at the top of `cards.js`) you can change starting HP, MP and gold, hand size, how many cards replace each used card, optional extra draws per turn, merchant chance and bot names. Teams are chosen in the lobby.
