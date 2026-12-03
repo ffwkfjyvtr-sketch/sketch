@@ -977,8 +977,14 @@
       !(c.effects || []).some((e) => e.kind === "cleanse"));
     if (selfUse) return use(selfUse);
 
-    const armors = p.hand.filter((c) => c.type === "armor").sort((a, b) => a.defense - b.defense);
-    if (p.hand.length >= C.maxHand - 1 && armors.length > 3) return { type: "discard", cards: [armors[0].uid] };
+    // Hand (nearly) full and nothing to attack with: Pray would give nothing, so throw away
+    // junk — spare low armor first, then cards that can't be used right now.
+    if (p.hand.length >= C.maxHand - 1) {
+      const armors = p.hand.filter((c) => c.type === "armor" && canDiscard(c)).sort((a, b) => armorValue(a) - armorValue(b));
+      const stuck = p.hand.filter((c) => c.type !== "armor" && canDiscard(c) && !canUse(p, c));
+      const junk = [...armors.slice(0, Math.max(0, armors.length - 2)), ...stuck].slice(0, 3);
+      if (junk.length) return { type: "discard", cards: junk.map((c) => c.uid) };
+    }
     return { type: "pray" };
   }
 

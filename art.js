@@ -363,6 +363,9 @@
       + `<g stroke="#44403c" stroke-width=".7" fill="none"><path d="M44 36L48 42L45 48"/><path d="M54 30L56 38"/></g>`,
     glowstaff: (s) => BG.dawn(s) + `<path d="M40 76L56 22" stroke="#a16207" stroke-width="2.6" stroke-linecap="round"/>`
       + glow(57, 18, 12, "#fde047", 0.9) + disc(57, 18, 5, "#fffbeb") + rays(57, 18, 12, 16, "#fef9c3", 0.35),
+    lightningdagger: (s) => sky("#1e1b3a", "#4c4f8a", "#c7c2e8") + glow(62, 22, 22, "#fef08a", 0.6)
+      + `<path d="M66 4L54 24H63L50 46L72 20H62L72 4Z" fill="#fef9c3" stroke="#facc15" stroke-width="1.2" filter="url(#rb-glow)"/>`
+      + T(46, 50, -40, 0.9, O.sword("#e5e7eb", "#ca8a04")),
 
     // ---- filler armor ----
     cap: (s) => BG.market(s) + T(50, 46, 0, 1.2, `
