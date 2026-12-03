@@ -308,8 +308,7 @@ table.form td { padding: 4px 6px; }
 .card .cart .painting { width: 100%; height: 100%; display: block; }
 .card:hover:not(.disabled) .painting { filter: saturate(1.25) brightness(1.08); }
 .card .cstat { font-weight: bold; font-size: 12px; padding: 2px 4px; text-align: center; }
-.card .cdesc { padding: 0 4px; flex: 1; color: #333; }
-.card .ctgt { padding: 1px 4px; font-size: 9px; color: #666; font-style: italic; border-top: 1px dotted #aaa; }
+.card .cdesc { padding: 1px 5px 4px; flex: 1; color: #222; font-size: 11.5px; line-height: 1.25; }
 .card.type-weapon { border-color: #b3332b; } .card.type-weapon .chead { background: linear-gradient(#d9594f, #a32c24); }
 .card.type-armor  { border-color: #2f62a8; } .card.type-armor  .chead { background: linear-gradient(#5b8fd6, #2c5ea3); }
 .card.type-spell  { border-color: #7a3fae; } .card.type-spell  .chead { background: linear-gradient(#a06bd1, #6c3399); }

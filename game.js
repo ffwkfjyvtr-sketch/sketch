@@ -23,7 +23,6 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const cleanName = (n) => String(n || "").replace(/[<>&"'`]/g, "").trim().slice(0, 16);
   const TYPE_ICON = { weapon: "⚔️", armor: "🛡️", spell: "🔮", item: "🧪" };
-  const TARGET_LABEL = { enemy: "1 enemy", self: "you or ally", all_enemies: "all enemies", any: "anyone", all: "everyone" };
 
   // =================================================================
   //  Shared rule helpers (work on full players and on snapshots)
@@ -782,6 +781,7 @@
   // started, so new draws can be spotted and re-renders don't cut it short.
   const seenHand = new Map();
   const DRAW_MS = 600;
+  let turnKey = null; // whose turn the battlefield is showing
 
   function centerOf(e) {
     const r = e.getBoundingClientRect();
@@ -880,7 +880,7 @@
 
   function resetBoard() {
     $("#players-left").innerHTML = ""; $("#players-right").innerHTML = ""; playerEls.clear();
-    lastPlay = null; stageKey = null; seenHand.clear();
+    lastPlay = null; stageKey = null; seenHand.clear(); turnKey = null;
     $("#stage-left").innerHTML = ""; $("#stage-right").innerHTML = "";
   }
   function onGameStart() {
@@ -936,14 +936,12 @@
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP`;
     const tags = [c.addon && "<b>Combo add-on</b>", c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
     const effects = [(c.effects || []).map(describeEffect).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
-    const tgt = c.type === "armor" ? (c.magic ? "blocks attacks & spells" : "blocks attacks") : `target: ${TARGET_LABEL[cardTarget(c)] || cardTarget(c)}`;
     d.innerHTML = `
       <div class="chead"><span>${esc(c.type)}</span><span>${esc(elLabel)}</span></div>
       <div class="cname">${esc(c.name)}</div>
       <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
       ${stat ? `<div class="cstat">${stat}</div>` : ""}
-      <div class="cdesc">${effects}</div>
-      <div class="ctgt">${tgt}</div>`;
+      <div class="cdesc">${effects}</div>`;
     return d;
   }
 
@@ -1118,6 +1116,9 @@
   function renderGame() {
     if (!view) return;
     const self = me();
+    // New turn: wipe the last fight off the battlefield.
+    const tk = `${view.round}:${view.current}`;
+    if (tk !== turnKey) { turnKey = tk; lastPlay = null; }
     renderPlayers(self);
     renderStage();
 
