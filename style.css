@@ -234,7 +234,7 @@ table.form td { padding: 4px 6px; }
 
 /* ---------- battlefield / stage ---------- */
 #stage-body {
-  min-height: 160px;
+  height: 290px;
   background-color: #cfe4c5;
   background-image: repeating-linear-gradient(45deg, transparent 0 8px, rgba(0, 0, 0, .03) 8px 16px);
   box-shadow: inset 0 0 18px rgba(0, 0, 0, .12);
@@ -242,13 +242,15 @@ table.form td { padding: 4px 6px; }
   color: var(--text);
 }
 .stage-side {
-  flex: 1; min-width: 0; min-height: 200px; padding: 10px;
+  flex: 1; min-width: 0; height: 100%; padding: 10px; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
 }
 #stage-left { background: rgba(76, 154, 63, .08); }
 #stage-right { background: rgba(196, 60, 50, .07); }
-.slots { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-.stage-note { color: var(--muted); text-align: center; }
+.slots { display: flex; flex-wrap: nowrap; justify-content: center; gap: 14px; }
+.stage-inner { display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; flex-shrink: 0; transform-origin: center; }
+.stage-inner .stage-cards { flex-wrap: nowrap; }
+.stage-note { color: var(--muted); text-align: center; max-width: 260px; }
 .stage-vs {
   flex: 0 0 auto; display: flex; align-items: center; padding: 0 6px;
   font-family: var(--head); font-weight: bold; font-size: 16px; color: #fff;
@@ -409,3 +411,10 @@ table.form td { padding: 4px 6px; }
 #stage-left.armed { cursor: pointer; outline: 2px dashed rgba(47, 106, 38, .55); outline-offset: -4px; }
 #stage-left.armed:hover { background: rgba(76, 154, 63, .18); outline-color: var(--green-700); }
 .aim-note { flex-basis: 100%; text-align: center; color: var(--muted); }
+
+/* ---------- newly drawn card: a quick, subtle slide into the hand ---------- */
+.card.drawn { animation: drawIn .55s cubic-bezier(.2, .8, .3, 1) backwards; }
+@keyframes drawIn {
+  from { transform: translate(-30px, -36px) rotate(-6deg) scale(.85); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}

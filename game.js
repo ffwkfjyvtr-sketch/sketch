@@ -778,6 +778,10 @@
   // =================================================================
   const playerEls = new Map();
   let lastPlay = null, stageKey = null, playSeq = 0, defendSeq = 0;
+  // Cards already shown in your hand, mapped to when their draw animation
+  // started, so new draws can be spotted and re-renders don't cut it short.
+  const seenHand = new Map();
+  const DRAW_MS = 600;
 
   function centerOf(e) {
     const r = e.getBoundingClientRect();
@@ -876,7 +880,7 @@
 
   function resetBoard() {
     $("#players-left").innerHTML = ""; $("#players-right").innerHTML = ""; playerEls.clear();
-    lastPlay = null; stageKey = null;
+    lastPlay = null; stageKey = null; seenHand.clear();
     $("#stage-left").innerHTML = ""; $("#stage-right").innerHTML = "";
   }
   function onGameStart() {
@@ -998,6 +1002,26 @@
     return slot;
   }
 
+  // The battlefield has a fixed height. Each side's contents go in one inner
+  // box that is shrunk to fit when it holds too much (big combos, many targets).
+  function fitSide(box, wrap) {
+    let inner = box.firstElementChild;
+    if (wrap) {
+      inner = el("div", "stage-inner");
+      inner.append(...box.childNodes);
+      box.append(inner);
+    }
+    if (!inner || !inner.classList.contains("stage-inner")) return;
+    inner.style.transform = "";
+    const cs = getComputedStyle(box);
+    const availW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const availH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (availW <= 0 || availH <= 0) return; // battle screen not visible yet
+    const s = Math.min(1, availW / (inner.offsetWidth || 1), availH / (inner.offsetHeight || 1));
+    if (s < 1) inner.style.transform = `scale(${s})`;
+  }
+  window.addEventListener("resize", () => { const L = $("#stage-left"), R = $("#stage-right"); if (L) { fitSide(L); fitSide(R); } });
+
   function renderStage() {
     const { L, R, mine } = stageSides();
     let lKey, lBuild, rKey, rBuild;
@@ -1081,8 +1105,9 @@
     }
 
     stageKey = stageKey || {};
-    if (lKey !== stageKey.l) { stageKey.l = lKey; L.innerHTML = ""; lBuild(); }
-    if (rKey !== stageKey.r) { stageKey.r = rKey; R.innerHTML = ""; rBuild(); }
+    if (lKey !== stageKey.l) { stageKey.l = lKey; L.innerHTML = ""; lBuild(); fitSide(L, true); }
+    if (rKey !== stageKey.r) { stageKey.r = rKey; R.innerHTML = ""; rBuild(); fitSide(R, true); }
+    fitSide(L); fitSide(R); // re-check in case the screen only just became visible
 
     // While picking a move or blocking, your side of the battlefield is the "go" button.
     const armed = (ui.mode === "target" && !!ui.selected) || (ui.mode === "defend" && !!ui.defend);
@@ -1099,10 +1124,19 @@
     const hand = $("#hand"); hand.innerHTML = "";
     const active = ui.req?.kind === "turn" && ["pick", "target", "discard"].includes(ui.mode);
     const defending = ui.mode === "defend" && !!ui.defend;
+    const now = performance.now();
+    let newCount = 0;
     for (const c of self?.hand || []) {
       const usable = defending ? ui.defend.req.usable.includes(c.uid)
         : active && (ui.mode === "discard" || canUse(self, c) || (ui.mode === "target" && c.addon && c.type === "weapon"));
       const ce = cardEl(c, usable);
+      if (!seenHand.has(c.uid)) seenHand.set(c.uid, now + newCount++ * 110); // newly drawn
+      const since = now - seenHand.get(c.uid);
+      if (since < DRAW_MS) {
+        // Slide it in; a negative delay resumes mid-animation after a re-render.
+        ce.classList.add("drawn");
+        ce.style.animationDelay = `${-since / 1000}s`;
+      }
       if (ui.selected?.uid === c.uid || (defending && ui.defend.chosen.has(c.uid))) ce.classList.add("selected");
       if (ui.combo.some((x) => x.uid === c.uid)) ce.classList.add("combo");
       if (active || defending) ce.onclick = () => onHandClick(c);
