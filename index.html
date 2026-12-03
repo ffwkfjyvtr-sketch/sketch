@@ -4,7 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>~*~ Relic Brawl ~*~ The Online Card Battle!!</title>
-  <link rel="stylesheet" href="style.css">
+  <script>
+    // Always load the newest game files. GitHub Pages lets browsers reuse old
+    // copies for up to 10 minutes, so each file gets a fresh ?v= on every visit.
+    window.RB_V = Date.now();
+    document.write('<link rel="stylesheet" href="style.css?v=' + RB_V + '">');
+  </script>
 </head>
 <body>
 <div id="page">
@@ -130,8 +135,10 @@
 <div id="info-modal" class="hidden"><div id="info-box"></div></div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="cards.js"></script>
-<script src="art.js"></script>
-<script src="game.js"></script>
+<script>
+  ["cards.js", "art.js", "game.js"].forEach(function (f) {
+    document.write('<script src="' + f + '?v=' + RB_V + '"><\/script>');
+  });
+</script>
 </body>
 </html>
