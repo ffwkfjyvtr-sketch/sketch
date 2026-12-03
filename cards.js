@@ -27,6 +27,8 @@ window.GAME_CONFIG = {
   fxDelay: 900,          // ms a played card stays in focus before it resolves
   blockShowTime: 2200,   // ms the battlefield stays up after someone blocks with armor
   hitShowTime: 900,      // ms it stays up after an unblocked hit
+  demonRevealTime: 1700, // ms a demon shows (and laughs) before it strikes
+  demonAfterTime: 900,   // ms pause after a demon strikes
   players: [
     // Players, bots and teams are set up in the lobby. The non-human names
     // below are used as bot names.

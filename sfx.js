@@ -140,27 +140,39 @@
     }
   }
 
-  // Apocalypse siren: an air-raid wail rising and falling twice.
+  // Apocalypse siren: a deep, slow air-raid wail with a sub-bass layer and a low rumble.
   function sirenSound() {
     if (volume <= 0) return;
     const a = audio(); if (!a) return;
-    const t = a.currentTime, len = 3.8;
-    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1600;
+    const t = a.currentTime, len = 5.2;
+    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.Q.value = 2;
     const g = a.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.22, t + 0.35);
-    g.gain.setValueAtTime(0.22, t + len - 0.6);
+    g.gain.exponentialRampToValueAtTime(0.26, t + 0.8);
+    g.gain.setValueAtTime(0.26, t + len - 1.2);
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     lp.connect(g).connect(master);
-    for (const detune of [0, 7]) {
-      const o = a.createOscillator(); o.type = "sawtooth"; o.detune.value = detune;
-      o.frequency.setValueAtTime(330, t);
-      o.frequency.linearRampToValueAtTime(820, t + 0.95);   // up
-      o.frequency.linearRampToValueAtTime(380, t + 1.9);    // down
-      o.frequency.linearRampToValueAtTime(820, t + 2.85);   // up
-      o.frequency.linearRampToValueAtTime(300, t + len);    // and fade down
-      o.connect(lp); o.start(t); o.stop(t + len + 0.05);
+    // the wail (two slightly detuned saws) plus a sine an octave below
+    for (const [type, mult, detune] of [["sawtooth", 1, 0], ["sawtooth", 1, 9], ["sine", 0.5, 0]]) {
+      const o = a.createOscillator(); o.type = type; o.detune.value = detune;
+      const f = (hz) => hz * mult;
+      o.frequency.setValueAtTime(f(150), t);
+      o.frequency.linearRampToValueAtTime(f(400), t + 1.5);   // slowly up
+      o.frequency.linearRampToValueAtTime(f(180), t + 2.9);   // down
+      o.frequency.linearRampToValueAtTime(f(400), t + 4.2);   // up again
+      o.frequency.linearRampToValueAtTime(f(120), t + len);   // sinking away
+      const og = a.createGain(); og.gain.value = type === "sine" ? 1.4 : 1;
+      o.connect(og).connect(lp); o.start(t); o.stop(t + len + 0.05);
     }
+    // low rumble underneath
+    const src = a.createBufferSource(); src.buffer = noise; src.loop = true;
+    const rl = a.createBiquadFilter(); rl.type = "lowpass"; rl.frequency.value = 120;
+    const rg = a.createGain();
+    rg.gain.setValueAtTime(0.0001, t);
+    rg.gain.exponentialRampToValueAtTime(0.5, t + 1);
+    rg.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(rl).connect(rg).connect(master);
+    src.start(t); src.stop(t + len + 0.05);
   }
 
   // Evil laugh: "mwa-ha-ha-ha", deep vocal-ish bursts that slide down in pitch.

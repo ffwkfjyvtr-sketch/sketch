@@ -171,7 +171,7 @@
   // =================================================================
   //  HOST: game state & engine
   // =================================================================
-  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set(), turnCount: 0, apocalypseAt: 0 };
+  const state = { players: [], turn: 0, round: 1, over: false, current: null, running: false, gameId: 0, apocalypse: false, retiredGuardians: new Set(), turnCount: 0, apocalypseAt: 0, demonQueue: [] };
   // Host's lobby settings (sent to everyone in the lobby).
   const settings = { apocalypseTurn: C.apocalypseTurn ?? 0 };
   let uid = 0;
@@ -201,10 +201,23 @@
     return null;
   }
   // A demon takes effect at once. Nothing can block or prevent it.
-  function resolveDemon(p, d) {
-    fx("demon", { target: p.id, demon: d.id }); // shows on the battlefield (+ evil laugh)
-    fx("status", { target: p.id, icon: d.icon });
+  // Demons are queued when a card is received, then played out one at a time
+  // at the next safe moment so players can see what's happening.
+  async function flushDemons() {
+    while (state.demonQueue.length) {
+      const { p, d } = state.demonQueue.shift();
+      if (!p.alive || state.over) continue;
+      await resolveDemon(p, d);
+      if (p.alive) give(p, 1); // then another card (which can be a demon too)
+      sync();
+    }
+  }
+  async function resolveDemon(p, d) {
+    fx("demon", { target: p.id, demon: d.id }); // 1. it appears on the battlefield and laughs
     log(`${d.icon} A ${esc(d.name)} appears before ${nm(p)}!`, "big");
+    sync();
+    await sleep(C.demonRevealTime ?? 1700);       // 2. let everyone see it
+    fx("status", { target: p.id, icon: d.icon });  // 3. then it strikes
     if (d.damage) dealDamage(p, d.damage, null, d.name);
     if (d.destroy && p.alive) {
       const pool = [...p.hand.map((c) => ({ c, learned: false })), ...p.miracles.map((c) => ({ c, learned: true }))];
@@ -223,6 +236,7 @@
       log(`${nm(p)} gains ${p[k] - before} ${{ hp: "HP", mp: "MP", gold: "gold" }[k]}.`);
     }
     sync();
+    await sleep(C.demonAfterTime ?? 900);
   }
   // A card is given to a player. Dream: 50% chance it looks like a different
   // card (it still works as itself).
@@ -231,7 +245,7 @@
     // receive another card (rolled again, so demons can chain).
     if (state.apocalypse && p.alive) {
       const d = rollDemon();
-      if (d) { resolveDemon(p, d); if (p.alive) give(p, 1); return; }
+      if (d) { state.demonQueue.push({ p, d }); return; } // played out by flushDemons()
     }
     // Hand limit: a full hand can't take more (the card is discarded).
     if (p.hand.length >= C.maxHand) { log(`${nm(p)}'s hand is full, so ${esc(cardName(c))} is discarded.`); return; }
@@ -450,6 +464,7 @@
     fx("strike", { from: att.id, to: def.id, icon: ELEMENTS[element]?.icon || (opts.magic ? "✨" : "⚔️") });
     await sleep(450);
     replaceUsed(def, shown.length);
+    await flushDemons();
     if (shown.length) {
       fx("block", { target: def.id, amount: block });
       log(`${nm(def)} blocks ${block} with ${shown.map((a) => esc(cardName(a))).join(", ")}.`);
@@ -695,6 +710,10 @@
         const hit = lastHit, h = card.onHit; // after a reflection, the victim is the attacker
         if (h && hit && hit.dealt > 0 && hit.victim.alive && (hasStatusFlag(hit.victim, "sureHit") || Math.random() < (h.chance ?? 1)))
           addStatus(hit.victim, h.status, h.turns);
+        else if (h && hit && hit.dealt === 0 && hit.victim.alive) {
+          const info = STATUSES[h.status] || DISEASES[h.status];
+          log(`No damage got through, so ${nm(hit.victim)} avoids ${info ? info.icon + " " + info.label : h.status}.`);
+        }
       }
     } else {
       for (const target of targets) {
@@ -718,6 +737,7 @@
     state.playing = null;
     if (!opts.free) replaceUsed(p, 1 + extras.length);
     sync();
+    await flushDemons();
   }
 
   // Validate and carry out a player's chosen action.
@@ -795,6 +815,7 @@
     } else {
       const a = await ask(p, { kind: "turn" });
       await doAction(p, a);
+      await flushDemons();
     }
     for (const k of Object.keys(p.status)) {
       if (p.statusFresh?.[k]) continue; // gained this turn: starts counting next turn
@@ -829,6 +850,8 @@
         state.turnCount++;
         if (checkWin()) break;
         if (await guardiansReact(p)) break;
+        await flushDemons();
+        if (checkWin()) break;
       }
       state.turn = (state.turn + 1) % n;
       if (state.turn === 0) state.round++;
@@ -849,7 +872,7 @@
     state.players.forEach((p) => give(p, C.startHand));
     state.turn = Math.floor(Math.random() * state.players.length);
     state.round = 1; state.over = false; state.current = null; state.running = true; state.apocalypse = false; state.retiredGuardians = new Set();
-    state.turnCount = 0; state.apocalypseAt = settings.apocalypseTurn || 0;
+    state.turnCount = 0; state.apocalypseAt = settings.apocalypseTurn || 0; state.demonQueue = [];
     broadcast({ t: "start" });
     onGameStart();
     log("A new brawl begins!", "big");
