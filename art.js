@@ -89,6 +89,16 @@
     ${gem
       ? `<path d="M0-24L-3-12L0-2M0-24L3-12L0-2M-8-8L-3-12L3-12L8-8" stroke="${shine}" stroke-width=".6" fill="none" opacity=".9"/>`
       : [[-5, -8], [5, -9], [0, -14], [-3, -18], [4, -17]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.1" fill="${shine}" stroke="#140a05" stroke-width=".4"/>`).join("")}`;
+  // A devil face, centred on 0,0. horn = how big the horns are, fangs = show fangs.
+  const devil = (skin, hornC, eye, horn = 1, fangs = false) => `
+    <path d="M-30-30Q${-50 * horn}${-80 * horn} ${-22 - 14 * horn}${-90 * horn}Q${-30 - 6 * horn}${-60 * horn}-14-44Z" fill="${hornC}" stroke="#000" stroke-width="3"/>
+    <path d="M30-30Q${50 * horn}${-80 * horn} ${22 + 14 * horn}${-90 * horn}Q${30 + 6 * horn} ${-60 * horn} 14-44Z" fill="${hornC}" stroke="#000" stroke-width="3"/>
+    <path d="M0-60C-60-60-70 0-54 40C-40 76 40 76 54 40C70 0 60-60 0-60Z" fill="${skin}" stroke="#000" stroke-width="4"/>
+    <path d="M-42-8L-8 4M42-8L8 4" stroke="#000" stroke-width="7" stroke-linecap="round"/>
+    <ellipse cx="-24" cy="12" rx="12" ry="8" fill="${eye}"/><ellipse cx="24" cy="12" rx="12" ry="8" fill="${eye}"/>
+    <ellipse cx="-23" cy="13" rx="2.6" ry="6" fill="#000"/><ellipse cx="25" cy="13" rx="2.6" ry="6" fill="#000"/>
+    <path d="M-36 38Q0 66 36 38Q0 52-36 38Z" fill="#1a0000" stroke="#000" stroke-width="3"/>
+    ${fangs ? `<path d="M-22 42L-17 54L-12 44M12 44L17 54L22 42" fill="#fff8e1" stroke="#000" stroke-width="1.5"/>` : ""}`;
   const O = {
     sword: (blade = "#e5e7eb", guard = "#c08a2e") => `
       <path d="M-2.6 0L-2.6-31L0-38L2.6-31L2.6 0Z" fill="${blade}" ${ink}/>
@@ -427,6 +437,30 @@
         <path d="M-2-14V10" stroke="#fff" stroke-width="1" opacity=".6"/>`) + glow(52, 48, 9, "#60a5fa", 0.5),
     manaflask: (s) => BG.void(s) + stars(s, 18, "#bfdbfe", 70) + glow(50, 44, 22, "#3b82f6", 0.5)
       + T(50, 46, 0, 1.55, O.flask("#1d4ed8")) + rays(50, 50, 10, 26, "#93c5fd", 0.18),
+
+    // ---- Demons (shown on the battlefield during the Apocalypse): bigger = more powerful ----
+    "demon-small": (s) => sky("#140404", "#3a0c06", "#6b1a0c") + stars(s, 10, "#fb923c", 70)
+      + glow(50, 48, 12, "#f97316", 0.45) + T(50, 50, -6, 0.24, devil("#ef4444", "#4a0d0d", "#fde047", 0.6)),
+    "demon-medium": (s) => BG.ember(s) + glow(50, 44, 20, "#ea580c", 0.6)
+      + T(50, 46, 0, 0.38, devil("#c2410c", "#1c0a00", "#fde047", 1, true)),
+    "demon-great": (s) => sky("#050000", "#250202", "#4a0606") + rays(50, 44, 14, 70, "#dc2626", 0.25)
+      + `<path d="M0 80Q10 60 6 50Q16 62 20 48Q26 64 34 52Q40 66 50 54Q60 66 66 52Q74 64 80 48Q84 62 94 50Q90 60 100 80Z" fill="#b91c1c" opacity=".7"/>`
+      + glow(50, 42, 30, "#7f1d1d", 0.8) + T(50, 46, 0, 0.6, devil("#7f1d1d", "#0a0000", "#ff2a00", 1.35, true))
+      + glow(36, 50, 4, "#ff2a00", 0.9) + glow(64, 50, 4, "#ff2a00", 0.9),
+    "demon-imp": (s) => BG.void(s) + glow(50, 44, 16, "#7c3aed", 0.4)
+      + `<path d="M50 44Q30 26 14 34Q24 38 20 46Q30 42 32 50Q40 44 50 50Z" fill="#2e1065" stroke="#000" stroke-width=".8"/>
+         <path d="M50 44Q70 26 86 34Q76 38 80 46Q70 42 68 50Q60 44 50 50Z" fill="#2e1065" stroke="#000" stroke-width=".8"/>`
+      + T(50, 46, 0, 0.2, devil("#7c3aed", "#1e0b3a", "#a3e635", 0.7, true))
+      + `<g transform="translate(66 60) rotate(18)"><path d="M-5-7H3L1-1L4 2L0 7H-5Z" fill="#f5f0e6" stroke="#000" stroke-width=".5"/></g>
+         <g transform="translate(34 62) rotate(-22)"><path d="M-4-7H4V7H-1L2 2L-2-1Z" fill="#f5f0e6" stroke="#000" stroke-width=".5"/></g>`,
+    "demon-sprite": (s) => BG.dawn(s) + glow(50, 40, 22, "#fde68a", 0.8) + rays(50, 40, 14, 34, "#fef9c3", 0.35)
+      + `<g fill="#fef9c3" fill-opacity=".55" stroke="#fde68a" stroke-width=".6">
+           <ellipse cx="40" cy="34" rx="10" ry="6" transform="rotate(-30 40 34)"/><ellipse cx="60" cy="34" rx="10" ry="6" transform="rotate(30 60 34)"/>
+           <ellipse cx="42" cy="46" rx="7" ry="4" transform="rotate(25 42 46)"/><ellipse cx="58" cy="46" rx="7" ry="4" transform="rotate(-25 58 46)"/></g>
+         <circle cx="50" cy="32" r="4" fill="#fde68a" stroke="#a16207" stroke-width=".5"/>
+         <path d="M50 36L46 52H54Z" fill="#facc15" stroke="#a16207" stroke-width=".5"/>
+         <path d="M54 40L62 30" stroke="#a16207" stroke-width=".8"/><path d="M62 30l1.5 -3l1.5 3l3 1.5l-3 1.5l-1.5 3l-1.5 -3l-3 -1.5z" fill="#fff"/>`
+      + stars(s, 14, "#fffbe6", 70),
 
     // BOMBA: a round black bomb with a fizzing fuse.
     bomba: (s) => sky("#1a0b02", "#5a2a0a", "#c2581a") + glow(66, 16, 12, "#fde047", 0.6)

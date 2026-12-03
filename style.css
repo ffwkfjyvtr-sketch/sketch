@@ -507,3 +507,18 @@ body { transition: background-color 1.5s ease; }
   60% { transform: scale(1.1); opacity: 1; }
   100% { transform: scale(1.7); opacity: 0; }
 }
+
+/* ---------- card detail panel (right of your hand) ---------- */
+#hand-wrap { display: flex; align-items: stretch; }
+#hand-wrap #hand { flex: 1; min-width: 0; }
+#card-detail {
+  flex: 0 0 230px; border-left: 1px solid var(--line); background: #f5f9f2;
+  padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+#card-detail .detail-hint { margin: auto; color: var(--muted); font-style: italic; text-align: center; font-size: 12px; }
+#card-detail .detail-card { width: 150px; cursor: default; transform: none !important; }
+#card-detail .detail-card .cart { height: 104px; }
+#card-detail .detail-card::after { display: none; }
+#card-detail .detail-text { align-self: stretch; font-size: 12px; line-height: 1.4; }
+#card-detail .detail-line { padding: 3px 0; border-bottom: 1px dotted var(--line); }
+#card-detail .detail-line:last-child { border-bottom: 0; }

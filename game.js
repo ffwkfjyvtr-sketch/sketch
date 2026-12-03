@@ -1535,7 +1535,6 @@
       d.innerHTML = `
         <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
         <div class="cstat">${esc(compactStat(c))}</div>`;
-      d.dataset.tip = fullTip(c);
       return d;
     }
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
@@ -1554,6 +1553,21 @@
       ${stat ? `<div class="cstat">${stat}</div>` : ""}
       <div class="cdesc">${effects}</div>`;
     return d;
+  }
+
+  // The panel to the right of your hand: a large card plus all its details.
+  function showCardDetail(c) {
+    const box = $("#card-detail");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!c) { box.append(el("div", "detail-hint", "Hover a card to see its details.")); return; }
+    const big = cardEl(c, true);
+    big.classList.add("detail-card");
+    box.append(big);
+    const lines = fullTip(c).split("\n").slice(1); // the card itself already shows the name
+    const info = el("div", "detail-text");
+    for (const line of lines) if (line.trim()) info.append(el("div", "detail-line", esc(line)));
+    box.append(info);
   }
 
   // The guardian attached to a player (hover to see its moves).
@@ -1829,6 +1843,8 @@
       return canUse(self, c) && (!c.needsGuardian || view.players.some((t) => isValidTarget(self, c, t)));
     };
     const decorate = (ce, c) => {
+      ce.onmouseenter = () => showCardDetail(c); // details appear in the panel beside your hand
+      ce.onmouseleave = () => showCardDetail(null);
       if (ui.selected?.uid === c.uid || (defending && ui.defend.chosen.has(c.uid)) || (ui.mode === "discard" && ui.discard.has(c.uid))) ce.classList.add("selected");
       if (ui.combo.some((x) => x.uid === c.uid)) ce.classList.add("combo");
       if (active || defending) ce.onclick = () => onHandClick(c);
