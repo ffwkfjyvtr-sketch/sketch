@@ -117,10 +117,11 @@ window.EFFECTS = {
   passCard:   (api, u, t, e, card) => api.passCard(u, t, card),        // the played card goes into the target's hand
   slayGuardian: (api, u, t, e) => api.slayGuardian(u, t),             // kill the target's guardian (it can be summoned again later)
   selfDamage: (api, u, t, e) => api.dealDamage(u, e.amount, u, e.reason || "recoil"), // the user takes damage
-  steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); t.gold -= g; u.gold = Math.min(window.GAME_CONFIG.maxGold ?? 99, u.gold + g); api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
+  steal_gold: (api, u, t, e) => { const g = Math.min(t.gold, e.amount); if (g > 0) api.sound("losing_money"); t.gold -= g; u.gold = Math.min(window.GAME_CONFIG.maxGold ?? 99, u.gold + g); api.log(`${u.name} steals ${g} gold from ${t.name}.`); },
   steal_card: (api, u, t, e) => {
     for (let i = 0; i < (e.amount || 1) && t.hand.length; i++) {
       const c = t.hand.splice(Math.floor(Math.random() * t.hand.length), 1)[0];
+      api.sound("item_remove_or_random_target_through_fog");
       api.receive(u, c); // (Dream can disguise it)
       api.log(`${u.name} snatches a card from ${t.name}.`);
     }

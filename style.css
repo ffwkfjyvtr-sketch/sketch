@@ -340,6 +340,9 @@ table.form td { padding: 4px 6px; }
 }
 #hint::before { content: "ℹ️ "; }
 #hint.warn { background: #ffe3e0; border-color: var(--danger); color: var(--danger); }
+#hint .turn-timer { float: right; font-variant-numeric: tabular-nums; }
+#hint .turn-timer.low { color: var(--danger); animation: timer-blink .5s steps(2) infinite; }
+@keyframes timer-blink { 50% { opacity: .35; } }
 #controls { margin-left: auto; display: flex; gap: 4px; }
 #controls .btn { font-size: 10px; padding: 1px 8px; text-transform: none; letter-spacing: 0; text-shadow: none; }
 

@@ -268,7 +268,7 @@
     if (!t) return;
     const { power, hit } = card.lastShot;
     log(`🏹 ${nm(p)} fires ${esc(cardName(card))} with their last breath!`, "big");
-    fx("play", { player: p.id, targets: [t.id], cards: [strip(card)], power, element: card.element || "none" });
+    fx("play", { player: p.id, targets: [t.id], cards: [strip(card)], power, element: card.element || "none", sound: "dying_attack" });
     sync();
     await sleep(C.fxDelay ?? 900);
     if (!(await rollHit(t, hit))) return;
@@ -282,6 +282,7 @@
     fx("status", { target: p.id, icon: d.icon });  // 3. then it strikes
     if (d.damage) dealDamage(p, d.damage, null, d.name);
     if (d.destroy && p.alive) {
+      if (p.hand.length || p.miracles.length) sound("item_remove_or_random_target_through_fog");
       const pool = [...p.hand.map((c) => ({ c, learned: false })), ...p.miracles.map((c) => ({ c, learned: true }))];
       const gone = [];
       for (let i = 0; i < d.destroy && pool.length; i++) {
@@ -372,6 +373,8 @@
     playFx(kind, data);
     broadcast({ t: "fx", kind, data });
   }
+  // A sound everyone hears (no visual): see SFX.play in sfx.js for the names.
+  const sound = (name) => fx("sound", { sound: name });
   const strip = (c) => ({ ...c }); // cards are plain data, safe to send
 
   function snapshot(forId) {
@@ -419,7 +422,7 @@
     const saver = t.hp <= 0 && t.hand.find((c) => c.saveAt);
     if (saver) {
       removeCard(t, saver); t.hp = saver.saveAt;
-      fx("heal", { target: t.id, amount: saver.saveAt });
+      fx("heal", { target: t.id, amount: saver.saveAt, sound: "revive" });
       log(`✨ ${esc(cardName(saver))} shatters and saves ${nm(t)}! (${t.hp} HP)`, "big");
     }
     if (t.hp <= 0) kill(t, source);
@@ -446,23 +449,25 @@
     log(`${nm(t)} recovers <span class="heal">${t.hp - before}</span> HP.`);
     sync();
   }
-  function gainMP(t, n) { t.mp = Math.min(C.maxMP, t.mp + n); log(`${nm(t)} gains ${n} MP.`); }
+  function gainMP(t, n) { t.mp = Math.min(C.maxMP, t.mp + n); if (n > 0) sound("mp_gain"); log(`${nm(t)} gains ${n} MP.`); }
   function gainGold(t, n) { t.gold = Math.min(C.maxGold ?? 99, t.gold + n); log(`${nm(t)} gains ${n} gold.`); }
-  function addStatus(t, s, turns) {
-    if (DISEASES[s]) return infect(t, s); // a disease stage given as a status: use the disease rules
+  // snd: play this instead of the usual sound (e.g. armor with a downside).
+  function addStatus(t, s, turns, snd) {
+    if (DISEASES[s]) return infect(t, s, snd); // a disease stage given as a status: use the disease rules
     if (!t.alive || !STATUSES[s] || !(turns > 0)) return;
     // Stacking: getting a status you already have adds its turns (up to 99).
     const had = t.status[s] || 0;
     t.status[s] = Math.min(99, had + turns);
     // Gained during your own turn: it doesn't count down until your next turn.
     if (state.current === t) (t.statusFresh = t.statusFresh || {})[s] = true;
-    fx("status", { target: t.id, icon: STATUSES[s].icon });
+    fx("status", { target: t.id, icon: STATUSES[s].icon, sound: snd || (STATUSES[s].good ? undefined : "debuff_add") });
     log(had ? `${nm(t)}'s ${STATUSES[s].icon} ${STATUSES[s].label} is extended to ${t.status[s]} turns.`
             : `${nm(t)} is afflicted: ${STATUSES[s].icon} ${STATUSES[s].label}.`);
   }
   function cleanse(t, s) {
     if (!s || s === "disease") t.disease = null;
     if (s && s !== "disease") delete t.status[s]; else if (!s) t.status = {};
+    sound("debuff_remove");
     log(`${nm(t)} is cleansed.`);
   }
   // Cure specific afflictions: statuses by name, and the disease only if it's at one of the listed stages.
@@ -473,27 +478,29 @@
       if (STATUSES[n] && t.status[n]) { delete t.status[n]; cured.push(`${STATUSES[n].icon} ${STATUSES[n].label}`); }
       if (DISEASES[n] && t.disease === n) { t.disease = null; cured.push(`${DISEASES[n].icon} ${DISEASES[n].label}`); }
     }
+    sound(cured.length ? "debuff_remove" : "no_effect");
     log(cured.length ? `${nm(t)} is cured of ${cured.join(", ")}.` : `${nm(t)} had nothing to cure.`);
     sync();
   }
   // Catch a disease. Catching one while already sick makes the current one worse.
-  function infect(t, stage = "cold") {
+  function infect(t, stage = "cold", snd) {
     if (!t.alive || !DISEASES[stage]) return;
-    if (t.disease) return worsen(t);
+    if (t.disease) return worsen(t, snd);
     t.disease = stage;
-    fx("status", { target: t.id, icon: DISEASES[stage].icon });
+    fx("status", { target: t.id, icon: DISEASES[stage].icon, sound: snd || "disease_proc" });
     log(`${nm(t)} catches ${DISEASES[stage].icon} ${DISEASES[stage].label}.`);
   }
   // Move the disease to its next stage; worsening the last stage drops HP to 0.
-  function worsen(t) {
+  function worsen(t, snd) {
     const d = DISEASES[t.disease];
     if (!t.alive || !d) return;
     if (!d.next) {
+      sound("seizure"); // Heaven worsens: a seizure, and HP drops to 0
       log(`${d.icon} ${nm(t)}'s ${d.label} takes them away...`, "big");
       return dealDamage(t, t.hp, null, d.label);
     }
     t.disease = d.next;
-    fx("status", { target: t.id, icon: DISEASES[d.next].icon });
+    fx("status", { target: t.id, icon: DISEASES[d.next].icon, sound: snd || "disease_worsen" });
     log(`${nm(t)}'s ${d.label} worsens into ${DISEASES[d.next].icon} ${DISEASES[d.next].label}!`);
   }
 
@@ -603,7 +610,7 @@
     if (dmg === 0) { fx("nodmg", { target: def.id }); log(`${nm(def)} takes no damage!`); }
     dealDamage(def, dmg, att);
     // Armor with a price (Frenzy Mask): wearing it gives you a status or disease.
-    for (const a of chosen) if (a.wearerStatus && def.alive) { log(`${esc(cardName(a))} takes its toll on ${nm(def)}.`); addStatus(def, a.wearerStatus, a.wearerTurns || 3); }
+    for (const a of chosen) if (a.wearerStatus && def.alive) { log(`${esc(cardName(a))} takes its toll on ${nm(def)}.`); addStatus(def, a.wearerStatus, a.wearerTurns || 3, "defense_with_downside"); }
     // Dreaming Hat: the wearer's whole hand is swapped for new cards (dreamt, if they're dreaming).
     if (chosen.some((a) => a.redrawHand) && def.alive) {
       const n = def.hand.length;
@@ -630,7 +637,7 @@
       if (r.ring.goldFromAttacker && att.alive && att !== def) {
         const n = Math.min(dmg * r.ring.goldFromAttacker, att.gold, (C.maxGold ?? 99) - def.gold);
         log(`💍 ${esc(cardName(r))} glows: ${nm(def)} takes ${n} gold from ${nm(att)}.`);
-        if (n > 0) { att.gold -= n; def.gold += n; }
+        if (n > 0) { att.gold -= n; def.gold += n; sound("losing_money"); }
       }
     }
     sync();
@@ -661,8 +668,9 @@
     let n = Math.floor(Number(ans?.amount) || 0);
     if (!STAT[from] || !STAT[to] || from === to) n = 0;
     else n = Math.min(n, from === "hp" ? p.hp - 1 : p[from], statCap(to) - p[to]); // keep at least 1 HP
-    if (n <= 0) return log(`${nm(p)} exchanges nothing.`);
+    if (n <= 0) { sound("no_effect"); return log(`${nm(p)} exchanges nothing.`); }
     p[from] -= n; p[to] += n;
+    sound("exchange");
     log(`⚖️ ${nm(p)} exchanges ${n} ${STAT[from]} into ${n} ${STAT[to]}.`);
     sync();
   }
@@ -670,7 +678,7 @@
   // Sell: the enemy must take one of your cards and pay its price:
   // money first, then MP, then HP (HP 0 if they can't cover it all).
   async function sell(p, t) {
-    if (!p.hand.length) return log(`${nm(p)} has nothing to sell.`);
+    if (!p.hand.length) { sound("no_effect"); return log(`${nm(p)} has nothing to sell.`); }
     const ans = await ask(p, { kind: "pickCard", title: `Sell a card to ${t.name}`, cards: p.hand.map((c) => c.uid) });
     const c = inHand(p, ans?.card) || p.hand[0];
     const price = priceOf(c);
@@ -687,6 +695,7 @@
   // Make someone pay: money first, then MP, then HP (HP 0 if they can't cover it).
   function charge(t, amount, src, why) {
     let due = amount;
+    if (amount > 0) sound("losing_money");
     const g = Math.min(t.gold, due); t.gold -= g; due -= g;
     const m = Math.min(t.mp, due); t.mp -= m; due -= m;
     if (due > 0) dealDamage(t, due, src, why);
@@ -701,7 +710,7 @@
 
   // Buy: reveal a random card from the enemy's hand; buy it at its price if you like.
   async function buy(p, t) {
-    if (!t.hand.length) return log(`${nm(t)} has nothing to buy.`);
+    if (!t.hand.length) { sound("no_effect"); return log(`${nm(t)} has nothing to buy.`); }
     const c = pick(t.hand), price = priceOf(c);
     // The deal plays out on the battlefield so everyone can see it.
     const show = async (status) => { fx("trade", { buyer: p.id, seller: t.id, card: strip(c), price, status }); sync(); if (status !== "offer") await sleep(C.tradeShowTime ?? 1800); };
@@ -724,11 +733,11 @@
     if (!p.alive) return;
     const free = Object.keys(GUARDIANS).filter((g) => !guardianTaken(g));
     const gid = id === "random" ? (free.length ? pick(free) : null) : id;
-    if (!gid || !GUARDIANS[gid]) return log(`${nm(p)} calls out, but no guardian answers.`);
-    if (guardianTaken(gid)) return log(`${esc(GUARDIANS[gid].name)} is bound elsewhere. The summon fails.`);
+    if (!gid || !GUARDIANS[gid]) { sound("no_effect"); return log(`${nm(p)} calls out, but no guardian answers.`); }
+    if (guardianTaken(gid)) { sound("no_effect"); return log(`${esc(GUARDIANS[gid].name)} is bound elsewhere. The summon fails.`); }
     if (p.guardian) guardianLeaves(p, "departs."); // one guardian per player
     p.guardian = gid;
-    fx("status", { target: p.id, icon: GUARDIANS[gid].icon });
+    fx("status", { target: p.id, icon: GUARDIANS[gid].icon, sound: "guardian_spawn" });
     log(`${GUARDIANS[gid].icon} ${nm(p)} summons ${esc(GUARDIANS[gid].name)}!`, "big");
     sync();
   }
@@ -744,9 +753,9 @@
   // Kill someone's guardian. It's gone from them, but it can be summoned again later.
   function slayGuardian(p, t) {
     const g = GUARDIANS[t.guardian];
-    if (!g) return log(`${nm(t)} has no guardian.`);
+    if (!g) { sound("no_effect"); return log(`${nm(t)} has no guardian.`); }
     t.guardian = null;
-    fx("status", { target: t.id, icon: "💀" });
+    fx("status", { target: t.id, icon: "💀", sound: "guardian_dies" });
     log(`⚔️ ${nm(p)} slays ${nm(t)}'s ${esc(g.name)}!`, "big");
     sync();
   }
@@ -830,7 +839,7 @@
   }
 
   const api = {
-    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard, receive, cure,
+    exchange, sell, buy, startApocalypse, summon, fine, slayGuardian, passCard, receive, cure, sound,
     lastHit: () => lastHit, // result of the latest attack (see attack())
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
@@ -839,6 +848,7 @@
       if (!t.alive) return;
       const gone = [];
       for (let i = 0; i < n && t.hand.length; i++) gone.push(t.hand.splice(Math.floor(Math.random() * t.hand.length), 1)[0]);
+      sound(gone.length ? "item_remove_or_random_target_through_fog" : "no_effect");
       log(gone.length ? `${nm(t)} drops ${gone.map((c) => esc(cardName(c))).join(", ")}.` : `${nm(t)} has nothing to drop.`);
       sync();
     },
@@ -847,11 +857,12 @@
       if (!t.alive) return;
       const gone = [];
       for (let i = 0; i < n && t.miracles.length; i++) gone.push(t.miracles.splice(Math.floor(Math.random() * t.miracles.length), 1)[0]);
+      sound(gone.length ? "item_remove_or_random_target_through_fog" : "no_effect");
       log(gone.length ? `${nm(t)} forgets ${gone.map((c) => esc(cardName(c))).join(", ")}.` : `${nm(t)} has no miracles to forget.`);
       sync();
     },
     // String of Fate: a random supernatural event (one of the demons) befalls the target.
-    fate: async (t) => { const d = rollDemon() || pick(DEMONS); if (t.alive) await resolveDemon(t, d); },
+    fate: async (t) => { const d = rollDemon() || pick(DEMONS); if (t.alive) { sound("something_random_happens"); await resolveDemon(t, d); } },
     players: () => state.players,
   };
 
@@ -894,7 +905,7 @@
     if (area) { targets = enemiesOf(p); log(`🌀 Mirage! The attack spreads to every enemy.`); }
     if (!area && needsChosenTarget(card) && hasStatusFlag(p, "misdirect") && targets.some((t) => !sameTeam(p, t))) {
       const pool = state.players.filter((x) => x.alive && x !== p);
-      if (pool.length) { targets = [pick(pool)]; log(`🌫️ ${nm(p)} is lost in the fog and hits ${nm(targets[0])}!`); }
+      if (pool.length) { targets = [pick(pool)]; sound("item_remove_or_random_target_through_fog"); log(`🌫️ ${nm(p)} is lost in the fog and hits ${nm(targets[0])}!`); }
     }
     state.playing = [card, ...extras];
     sync();
@@ -953,7 +964,7 @@
   // A dreamed card that turns out to be unusable: revealed on the battlefield, used up, nothing happens.
   async function fizzle(p, card) {
     removeCard(p, card);
-    fx("play", { player: p.id, targets: [], cards: [strip(card)], power: null, element: null });
+    fx("play", { player: p.id, targets: [], cards: [strip(card)], power: null, element: null, sound: "no_effect" });
     log(`💤 ${nm(p)} reaches for a card in their dream... it was really ${esc(cardName(card))}. Nothing happens.`);
     sync();
     await sleep(C.fxDelay ?? 900);
@@ -964,6 +975,7 @@
   // Validate and carry out a player's chosen action.
   async function doAction(p, a) {
     const pray = () => { give(p, 1); log(`🙏 ${nm(p)} prays and receives a card.`); };
+    if (a?.type === "timeout") return log(`⏰ ${nm(p)} ran out of time.`); // the 30-second turn timer ran out
     if (a?.type === "pray" && hasAttackOption(p, state.players)) return log(`${nm(p)} can't pray while they can still attack.`);
     if (!a || typeof a !== "object" || a.type === "pray") return pray();
     if (a.type === "discard") {
@@ -1007,7 +1019,7 @@
           else if (isBoost(c) && boostFits(c, card) && mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells")) { seen.add(u); extras.push(c); mp -= c.mpCost || 0; }
           else if (c.dreamt && hasStatusFlag(p, "dream") && inHand(p, u)) {
             // A dreamed add-on that's really something else: used up for nothing (and replaced).
-            seen.add(u); removeCard(p, c); replaceUsed(p, 1);
+            seen.add(u); removeCard(p, c); replaceUsed(p, 1); sound("no_effect");
             log(`💤 ${nm(p)}'s ${esc(cardName(c))} was only a dream of an add-on. It fades away.`);
           }
         }
@@ -1606,16 +1618,60 @@
   // =================================================================
   //  UI: requests from the engine (turn / defend / pop-ups)
   // =================================================================
-  function resetUi() { ui.req = null; ui.done = null; ui.mode = "idle"; ui.selected = null; ui.combo = []; ui.target = null; ui.defend = null; ui.discard = new Set(); }
+  // ---- Turn timer: every decision (your turn, defending, pop-ups) has 30 seconds. ----
+  // With 5 seconds left the countdown sound plays; at 0 the safe default is sent for you.
+  const TURN_SECONDS = C.turnSeconds ?? 30;
+  const timer = { id: null, end: 0, warned: false };
+  function startTurnTimer(req) {
+    stopTurnTimer();
+    timer.end = Date.now() + TURN_SECONDS * 1000; timer.warned = false;
+    timer.id = setInterval(() => tickTurnTimer(req), 200);
+  }
+  function stopTurnTimer() {
+    if (timer.id) clearInterval(timer.id);
+    timer.id = null;
+    $("#hint .turn-timer")?.remove();
+  }
+  function tickTurnTimer(req) {
+    if (!ui.done || ui.req !== req) return stopTurnTimer();
+    const ms = timer.end - Date.now();
+    if (ms <= 5000 && !timer.warned) { timer.warned = true; try { window.SFX?.play("countdown_timer"); } catch (e) {} }
+    if (ms <= 0) return turnTimedOut(req);
+    showTurnTimer();
+  }
+  // Out of time: the turn passes, an attack is taken unblocked, pop-ups get their "do nothing" answer.
+  function turnTimedOut(req) {
+    stopTurnTimer();
+    const ans = req.kind === "turn" ? { type: "timeout" }
+      : req.kind === "defend" ? { armor: [] }
+      : req.kind === "exchange" ? { from: "hp", to: "mp", amount: 0 }
+      : req.kind === "pickCard" ? { card: req.cards?.[0] }
+      : req.kind === "buyOffer" ? { buy: false }
+      : {};
+    ui.done?.(ans);
+  }
+  // Seconds left, shown at the end of the bar under the battlefield.
+  function showTurnTimer() {
+    if (!timer.id) return;
+    const h = $("#hint");
+    let s = h.querySelector(".turn-timer");
+    if (!s) { s = el("span", "turn-timer"); h.append(s); }
+    const left = Math.max(0, Math.ceil((timer.end - Date.now()) / 1000));
+    s.textContent = `⏱ ${left}s`;
+    s.classList.toggle("low", left <= 5);
+  }
+
+  function resetUi() { stopTurnTimer(); ui.req = null; ui.done = null; ui.mode = "idle"; ui.selected = null; ui.combo = []; ui.target = null; ui.defend = null; ui.discard = new Set(); }
 
   function showRequest(req, respond) {
     ui.req = req;
     ui.done = (ans) => { resetUi(); hideModal(); renderGame(); respond(ans); };
     ui.selected = null; ui.combo = [];
+    startTurnTimer(req);
     if (req.kind === "turn") { ui.mode = "pick"; renderGame(); }
     else if (req.kind === "defend") {
       ui.mode = "defend"; ui.defend = { req, chosen: new Set(), seq: ++defendSeq };
-      try { window.SFX?.gongSound(); } catch (e) {} // you're under attack: sound the gong too
+      try { window.SFX?.play("your_turn_alert"); } catch (e) {} // you're under attack: your move
       renderGame();
     }
     else if (req.kind === "exchange") showExchangeModal(req);
@@ -1819,6 +1875,7 @@
 
   // Invalid click: briefly flash the bar red (it keeps saying whose turn it is).
   function flash() {
+    try { window.SFX?.play("alert"); } catch (e) { /* ignore */ } // not allowed
     const h = $("#hint"); h.classList.remove("warn"); void h.offsetWidth; h.classList.add("warn");
     setTimeout(() => h.classList.remove("warn"), 600);
   }
@@ -1855,7 +1912,7 @@
           const real = stageCardEl(c);
           real.classList.add("dream-unmask");
           fake.replaceWith(real);
-          try { window.SFX?.sighSound(); } catch (e) { /* ignore */ }
+          try { window.SFX?.play("dream_illusion"); } catch (e) { /* ignore */ }
         } else fake.classList.add("dream-clear");
       }, delay);
     });
@@ -1893,7 +1950,11 @@
     anim.onfinish = () => p.remove();
   }
 
+  // Play a recorded sound from sounds/ (only on this screen).
+  const sfx = (name) => { try { window.SFX?.play(name); } catch (e) { /* ignore */ } };
+
   function playFx(kind, d) {
+    if (d.sound) sfx(d.sound); // an event's own sound replaces the usual one below
     switch (kind) {
       case "play":
         lastPlay = { ...d, seq: ++playSeq, defense: {}, shown: false, shownDef: {} };
@@ -1932,7 +1993,7 @@
       }
       case "darkko": {
         // Dark K.O.: an ominous sound and darkness creeping over the whole screen for a few seconds.
-        try { window.SFX?.darkSound(); } catch (e) {}
+        sfx("damage_dark");
         const who = viewPlayer(d.target);
         document.getElementById("dark-fx")?.remove();
         const ov = el("div", "", `<div class="dark-eyes"><span></span><span></span></div><div class="dark-text">${who ? nm(who) : "They"} should have defended.</div>`);
@@ -1943,7 +2004,7 @@
       }
       case "roll":
         // A %-attack's roll against one target: mark the slot, pop a word over the player, play a sound.
-        try { window.SFX?.[d.hit ? "landSound" : "whiffSound"](); } catch (e) {}
+        sfx(d.hit ? "hit" : "miss");
         if (lastPlay && (lastPlay.targets || []).includes(d.target) && !lastPlay.defense[d.target]?.cards) {
           lastPlay.defense[d.target] = d.hit ? { hitRoll: true } : { miss: true };
           renderStage();
@@ -1952,20 +2013,21 @@
         break;
       case "strike": flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420); break;
       case "reflect":
-        try { window.SFX?.reflectSound(); } catch (e) {}
+        sfx("reflect");
         flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420); break;
       case "bounce":
-        try { window.SFX?.bounceSound(); } catch (e) {}
+        sfx("bounce");
         flyBetween(playerEls.get(d.from), playerEls.get(d.to), "🎯", "projectile", 520); break;
       case "damage":
-        try { window.SFX?.hitSound(d.amount); } catch (e) {} // whip crack for anyone taking unblocked damage
+        // Unblocked damage: "taking damage" when it's you, "hit" when it's someone else.
+        sfx(d.target === net.myId ? "taking_damage" : "hit");
         floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake");
         break;
-      case "heal": if (d.amount > 0) { floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
+      case "heal": if (d.amount > 0) { if (!d.sound) sfx("gain_hp"); floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
       case "block": floatText(d.target, `🛡 ${d.amount}`, "block"); break;
-      case "nodmg": setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
+      case "nodmg": sfx("full_block_sound"); setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
       case "status": floatText(d.target, d.icon, "status"); break;
-      case "ko": setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
+      case "ko": sfx("dying_sound"); setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
     }
   }
 
@@ -2497,8 +2559,8 @@
     const tk = `${view.round}:${view.current}`;
     if (tk !== turnKey) {
       turnKey = tk; lastPlay = null;
-      // Your turn to act: sound the gong.
-      if (!view.over && view.current === net.myId && self?.alive) { try { window.SFX?.gongSound(); } catch (e) {} }
+      // Your turn to act: sound the alert.
+      if (!view.over && view.current === net.myId && self?.alive) { try { window.SFX?.play("your_turn_alert"); } catch (e) {} }
     }
     renderPlayers(self);
     renderStage();
@@ -2576,6 +2638,7 @@
       };
       discardSlot.appendChild(dc);
     }
+    if (newCount) { try { window.SFX?.play("card_draw"); } catch (e) {} } // new cards arrived in your hand
     if (!(self?.hand || []).length) hand.append(el("div", "stage-empty", self && !self.alive ? "(ur out!!)" : "(no cards)"));
 
     // Learned miracles: cast again any turn (or when attacked, for defensive ones) if you have the MP.
@@ -2614,6 +2677,7 @@
     else if (self && !self.alive) hint.textContent = "You're out";
     else if (cur && cur.id === net.myId) hint.textContent = "Your turn";
     else hint.textContent = cur ? `${cur.name}'s turn` : "";
+    showTurnTimer();
 
     if (active && ui.mode === "pick") {
     } else if (active && ui.mode === "target") {
@@ -2626,6 +2690,8 @@
   }
 
   function showGameOver(msg) {
+    stopTurnTimer();
+    try { window.SFX?.play("game_win"); } catch (e) {}
     const box = openModal("Game Over");
     box.append(el("div", "power-burst", "GAME OVER"), el("div", "modal-title", msg));
     if (net.role === "host") {

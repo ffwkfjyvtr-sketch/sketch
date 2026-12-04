@@ -1,8 +1,8 @@
 // =====================================================================
 //  SKETCH — SOUND EFFECTS
-//  Tiny click sounds made on the fly with Web Audio (no sound files).
-//  Cards: a soft paper flick. Buttons: a crisp mechanical switch click.
-//  Hits: a whip crack. Your turn: a gong.
+//  Click sounds are made on the fly with Web Audio: cards are a soft paper
+//  flick, buttons a crisp mechanical switch click. Game events (hits, misses,
+//  statuses, your turn...) play recorded files from sounds/ via SFX.play(name).
 // =====================================================================
 (function () {
   // Volume 0..1, set with the slider in the footer and remembered between visits.
@@ -216,7 +216,7 @@
     if (t.closest(".btn, #navbar a, #footer a, .win-title .x, #stage-left.armed")) return buttonSound();
     const card = t.closest(".card");
     if (card && !card.closest("#stage-body")) return cardSound(card.classList.contains("disabled") ? 0.45 : 1);
-    if (t.closest(".player.targetable")) return cardSound(0.8);
+    if (t.closest(".player.targetable")) return play("target");
   }, true);
 
   function setVolume(v) {
@@ -371,5 +371,29 @@
     src.connect(bp).connect(wg).connect(master); src.start(t); src.stop(t + len + 0.05);
   }
 
-  window.SFX = { cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, reflectSound, bounceSound, landSound, whiffSound, darkSound, setVolume };
+  // ---- Recorded sounds (sounds/<name>.mp3) ----
+  // Each is loaded once; playing clones it so the same sound can overlap itself.
+  const FILES = [
+    "alert", "bounce", "card_draw", "countdown_timer", "damage_dark", "debuff_add", "debuff_remove",
+    "defense_with_downside", "disease_proc", "disease_worsen", "dream_illusion", "dying_attack", "dying_sound",
+    "exchange", "full_block_sound", "gain_hp", "game_win", "guardian_dies", "guardian_spawn", "hit",
+    "item_remove_or_random_target_through_fog", "losing_money", "miss", "mp_gain", "no_effect", "reflect",
+    "revive", "seizure", "something_random_happens", "taking_damage", "target", "your_turn_alert",
+  ];
+  const clips = {};
+  for (const n of FILES) {
+    try { const a = new Audio("sounds/" + n + ".mp3"); a.preload = "auto"; clips[n] = a; } catch (e) { /* no audio support */ }
+  }
+  // Play a recorded sound by name (level 0..1 on top of the volume slider).
+  function play(name, level = 1) {
+    if (volume <= 0 || !clips[name]) return;
+    try {
+      const a = clips[name].cloneNode();
+      a.volume = Math.min(1, Math.max(0, volume * level));
+      const p = a.play();
+      if (p && p.catch) p.catch(() => {}); // blocked before the first click: just stay quiet
+    } catch (e) { /* ignore */ }
+  }
+
+  window.SFX = { play, cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, reflectSound, bounceSound, landSound, whiffSound, darkSound, setVolume };
 })();
