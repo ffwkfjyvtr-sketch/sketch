@@ -307,6 +307,7 @@ window.CARDS = [
   { id: "angelsword", name: "Angel Sword", type: "weapon", power: 13, element: "none", blockVs: "miracle", weight: 1, price: 15,
     desc: "When attacked by a miracle: use it to block the miracle completely." },
   { id: "combattop", name: "Combat Top", type: "weapon", power: 13, element: "none", weight: 1, price: 10, addon: true },
+  { id: "wildflail", name: "Wild Flail", type: "weapon", power: 14, element: "none", weight: 2, price: 5 },
 
   // ----- Armor -----
   { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 8, price: 3 },
