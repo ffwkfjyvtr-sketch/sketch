@@ -315,11 +315,29 @@
     if (hasStatusFlag(p, "dream")) {
       c.dreamt = true; // given while dreaming: shown in a haze, it may or may not be what it looks like
       if (Math.random() < 0.5) {
-        const other = CARDS.filter((x) => x.id !== c.id);
+        // The disguise is always a card of the same kind: one that could be played in exactly the
+        // same situations, so playing it never gives the trick away until the battlefield reveals it.
+        const kind = playKind(c);
+        const other = CARDS.filter((x) => x.id !== c.id && !x.demon && playKind(x) === kind);
         if (other.length) c.disguise = { ...pick(other) };
       }
     }
     p.hand.push(c);
+  }
+  // What situations a card can be played in. Two cards with the same kind are interchangeable for Dream.
+  function playKind(c) {
+    const yes = (v) => (v ? 1 : 0);
+    if (c.type === "weapon") return ["weapon", isAddon(c) ? "addon" : "main", cardTarget(c), yes(c.needsGuardian),
+      blocks(c) ? `def:${c.element || "none"}:${yes(c.magic)}` : "", turnsAttack(c) ? `turn:${c.reflectVs ?? ""}:${c.bounceVs ?? ""}:${c.blockVs ?? ""}` : ""].join("|");
+    if (c.type === "armor") return ["armor", c.element || "none", yes(c.magic), yes(isRing(c)), yes(c.neutralize), yes(c.reflect),
+      `${c.reflectVs ?? ""}:${c.bounceVs ?? ""}:${c.blockVs ?? ""}`].join("|");
+    if (c.type === "spell") {
+      if (c.guard) return ["spell", "guard", c.guard.vs, c.mpCost || 0].join("|");
+      if (isBoost(c)) return ["spell", "boost", yes(c.boostMult || c.makeArea), c.mpCost || 0].join("|");
+      return ["spell", "cast", cardTarget(c), c.mpCost || 0].join("|");
+    }
+    return [c.type, cardTarget(c), yes(c.addon), yes(c.freeCast), yes(c.saveAt), yes(c.mortarFor), yes(c.needsGuardian),
+      yes((c.effects || []).some((e) => e.kind === "passCard"))].join("|");
   }
   function give(p, n) {
     for (let i = 0; i < n && p.hand.length < C.maxHand; i++) {
@@ -660,8 +678,10 @@
     receive(t, c); // they have to take it
     p.gold = Math.min(statCap("gold"), p.gold + price);
     log(`🏷️ ${nm(p)} sells ${esc(cardName(c))} to ${nm(t)} for ${price} gold.`);
+    fx("trade", { buyer: t.id, seller: p.id, card: strip(c), price, status: "forced", shownOn: t.id });
     charge(t, price, p, "paying the bill");
     sync();
+    await sleep(C.tradeShowTime ?? 1800);
   }
 
   // Make someone pay: money first, then MP, then HP (HP 0 if they can't cover it).
@@ -683,15 +703,18 @@
   async function buy(p, t) {
     if (!t.hand.length) return log(`${nm(t)} has nothing to buy.`);
     const c = pick(t.hand), price = priceOf(c);
+    // The deal plays out on the battlefield so everyone can see it.
+    const show = async (status) => { fx("trade", { buyer: p.id, seller: t.id, card: strip(c), price, status }); sync(); if (status !== "offer") await sleep(C.tradeShowTime ?? 1800); };
+    await show("offer");
     const ans = await ask(p, { kind: "buyOffer", card: strip(c), price, seller: t.id });
-    if (!ans?.buy) return log(`🛍️ ${nm(p)} decides not to buy.`);
-    if (p.gold < price || p.hand.length >= C.maxHand || !inHand(t, c.uid)) return log(`🛍️ ${nm(p)} can't afford it. The purchase fails.`);
+    if (!ans?.buy) { log(`🛍️ ${nm(p)} decides not to buy.`); return show("declined"); }
+    if (p.gold < price || p.hand.length >= C.maxHand || !inHand(t, c.uid)) { log(`🛍️ ${nm(p)} can't afford it. The purchase fails.`); return show("failed"); }
     p.gold -= price;
     t.gold = Math.min(statCap("gold"), t.gold + price);
     removeCard(t, c); delete c.disguise; delete c.dreamt; p.hand.push(c); // you saw what you bought
     give(t, 1); // they draw a replacement
     log(`🛍️ ${nm(p)} buys ${esc(cardName(c))} from ${nm(t)} for ${price} gold.`);
-    sync();
+    await show("bought");
   }
 
   // ---- Guardians ----
@@ -927,6 +950,17 @@
     await flushDemons();
   }
 
+  // A dreamed card that turns out to be unusable: revealed on the battlefield, used up, nothing happens.
+  async function fizzle(p, card) {
+    removeCard(p, card);
+    fx("play", { player: p.id, targets: [], cards: [strip(card)], power: null, element: null });
+    log(`💤 ${nm(p)} reaches for a card in their dream... it was really ${esc(cardName(card))}. Nothing happens.`);
+    sync();
+    await sleep(C.fxDelay ?? 900);
+    replaceUsed(p, 1);
+    sync();
+  }
+
   // Validate and carry out a player's chosen action.
   async function doAction(p, a) {
     const pray = () => { give(p, 1); log(`🙏 ${nm(p)} prays and receives a card.`); };
@@ -945,11 +979,19 @@
     }
     if (a.type === "use") {
       const card = findCard(p, a.card);
-      if (!card || !canUse(p, card)) return pray();
+      if (!card) return pray();
+      // Dream: you played what the card looked like. It's played as what it really is.
+      const dreamt = card.dreamt && hasStatusFlag(p, "dream") && inHand(p, card.uid);
+      if (!canUse(p, card)) return dreamt ? fizzle(p, card) : pray();
       let target = null;
       if (needsChosenTarget(card)) {
         target = state.players.find((x) => x.id === a.target);
-        if (!isValidTarget(p, card, target)) return pray();
+        if (!isValidTarget(p, card, target)) {
+          if (!dreamt) return pray();
+          const ok = state.players.filter((x) => isValidTarget(p, card, x));
+          if (!ok.length) return fizzle(p, card);
+          target = pick(ok); // the dream's aim was wrong for the real card: it finds a target of its own
+        }
       } else if (cardTarget(card) === "self" && a.target != null) {
         const t = state.players.find((x) => x.id === a.target);
         if (isValidTarget(p, card, t)) target = t; // handed to a teammate
@@ -963,6 +1005,11 @@
           if (!c || seen.has(u)) continue;
           if (isAddon(c) && inHand(p, u)) { seen.add(u); extras.push(c); }
           else if (isBoost(c) && boostFits(c, card) && mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells")) { seen.add(u); extras.push(c); mp -= c.mpCost || 0; }
+          else if (c.dreamt && hasStatusFlag(p, "dream") && inHand(p, u)) {
+            // A dreamed add-on that's really something else: used up for nothing (and replaced).
+            seen.add(u); removeCard(p, c); replaceUsed(p, 1);
+            log(`💤 ${nm(p)}'s ${esc(cardName(c))} was only a dream of an add-on. It fades away.`);
+          }
         }
       }
       return useCard(p, card, resolveTargets(p, card, target), extras);
@@ -1870,6 +1917,16 @@
           renderStage();
         }
         break;
+      case "trade": {
+        // Buy / Sell: the card and its price shown on the other player's side of the battlefield.
+        const on = d.shownOn ?? d.seller;
+        if (lastPlay && (lastPlay.targets || []).includes(on)) {
+          lastPlay.defense[on] = { trade: { card: d.card, price: d.price, status: d.status } };
+          renderStage();
+        }
+        if (d.status === "bought" || d.status === "forced") { try { window.SFX?.cardSound(); } catch (e) {} }
+        break;
+      }
       case "darkko": {
         // Dark K.O.: an ominous sound and darkness creeping over the whole screen for a few seconds.
         try { window.SFX?.darkSound(); } catch (e) {}
@@ -2128,7 +2185,7 @@
           <span class="st-mp" data-tip="MP (max ${C.maxMP})">🔷 ${p.mp}</span>
           <span class="st-gold" data-tip="Gold (max ${C.maxGold ?? 99})">💰 ${p.gold}</span>
         </div>
-        <div class="prow"><span data-tip="Learned miracles">✨ ${p.miracleCount ?? 0}</span> &nbsp; ${statuses}</div>
+        ${statuses ? `<div class="prow">${statuses}</div>` : ""}
         ${miracleRow(p)}
         ${guardianRow(p)}`;
       // Hover a learned miracle to see its card in the detail panel.
@@ -2162,6 +2219,13 @@
     const slot = el("div", "defense-slot");
     slot.append(el("div", "stage-label", nm(t)));
     if (!d) slot.append(el("div", "stage-empty", power != null ? "defending..." : "target"));
+    else if (d.trade) {
+      const tr = d.trade;
+      slot.append(cardRow([tr.card], tr.status === "offer", 0.12, tr.status === "offer"));
+      const label = { offer: `💰 for sale: ${tr.price} gold`, bought: `✅ SOLD for ${tr.price} gold`, declined: "❌ not bought",
+        failed: "❌ can't pay for it", forced: `🏷️ sold to them for ${tr.price} gold` }[tr.status] || "";
+      slot.append(el("div", `stage-total trade-${tr.status}`, label));
+    }
     else if (d.miss) slot.append(el("div", "stage-total roll-miss", "💨 MISS!"));
     else if (d.hitRoll) slot.append(el("div", "stage-total roll-hit", "🎯 HIT!"));
     else if (d.cards?.length) {

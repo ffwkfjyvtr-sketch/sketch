@@ -317,6 +317,11 @@ table.form td { padding: 4px 6px; }
 }
 @keyframes dark-text { 0%, 22% { opacity: 0; } 34%, 72% { opacity: 1; } 90%, 100% { opacity: 0; } }
 
+/* Buy / Sell deals on the battlefield */
+.stage-total.trade-offer { background: #a16207; color: #fff; }
+.stage-total.trade-bought, .stage-total.trade-forced { background: #2f6a26; color: #fff; }
+.stage-total.trade-declined, .stage-total.trade-failed { background: #57534e; color: #fff; }
+
 /* %-attack rolls on the battlefield */
 .stage-total.roll-hit { background: #7f1d1d; color: #fff; }
 .stage-total.roll-miss { background: #e7e5e4; color: #57534e; text-shadow: none; }
