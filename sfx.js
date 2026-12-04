@@ -275,5 +275,101 @@
     src.start(t); src.stop(t + len + 0.05);
   }
 
-  window.SFX = { cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, setVolume };
+  // Reflect: a bright glassy mirror "ting", with a quick whoosh flying back the other way.
+  function reflectSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime;
+    // whoosh: noise sweeping down (the attack being thrown back)
+    const src = a.createBufferSource(); src.buffer = noise;
+    const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(5200, t); bp.frequency.exponentialRampToValueAtTime(900, t + 0.28);
+    const ng = a.createGain();
+    ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.22, t + 0.03); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    src.connect(bp).connect(ng).connect(master); src.start(t, Math.random() * 0.2); src.stop(t + 0.32);
+    // glass ting: a few bell-like partials, slightly detuned so it shimmers
+    for (const [f, lv, len] of [[1760, 0.22, 0.9], [2637, 0.14, 0.7], [3951, 0.09, 0.5], [1766, 0.12, 0.9]]) {
+      const o = a.createOscillator(); o.type = "sine"; o.frequency.value = f;
+      const g = a.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(lv, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
+    }
+  }
+
+  // Bounce: a springy, rubbery "boing" that wobbles as it settles.
+  function bounceSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, len = 0.6;
+    const o = a.createOscillator(); o.type = "triangle";
+    o.frequency.setValueAtTime(140, t);
+    o.frequency.exponentialRampToValueAtTime(520, t + 0.08);
+    o.frequency.exponentialRampToValueAtTime(330, t + len);
+    const wob = a.createOscillator(), wg = a.createGain();   // the spring wobble, dying away
+    wob.frequency.value = 14; wg.gain.setValueAtTime(70, t); wg.gain.exponentialRampToValueAtTime(2, t + len);
+    wob.connect(wg).connect(o.frequency);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05); wob.start(t); wob.stop(t + len + 0.05);
+    burst(a, t, "lowpass", 220, 0.8, 0.3, 0.05); // rubbery thump as it hits
+  }
+
+  // A %-attack lands: a short, punchy thud with a bright snap on top.
+  function landSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime;
+    const o = a.createOscillator(); o.type = "sine";
+    o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.14);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 0.2);
+    burst(a, t, "bandpass", 2400, 1.2, 0.35, 0.05);  // snap
+    burst(a, t, "lowpass", 400, 0.7, 0.3, 0.08);     // body
+  }
+  // A %-attack misses: an airy swish passing by with nothing to hit.
+  function whiffSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, len = 0.42;
+    const src = a.createBufferSource(); src.buffer = noise;
+    const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 2.2;
+    bp.frequency.setValueAtTime(700, t); bp.frequency.exponentialRampToValueAtTime(2600, t + len * 0.45); bp.frequency.exponentialRampToValueAtTime(900, t + len);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + len * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(bp).connect(g).connect(master); src.start(t, Math.random() * 0.05); src.stop(t + len + 0.02);
+  }
+
+  // Dark K.O.: a deep, dissonant drone that sinks lower, two slow heartbeats, and a cold whisper of air.
+  function darkSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, len = 2.6;
+    const out = a.createGain();
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.5, t + 0.6); out.gain.setValueAtTime(0.5, t + 1.6); out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 700;
+    lp.connect(out).connect(master);
+    // drone: a low note and a sour tritone above it, both sliding down
+    for (const [f, type, lv] of [[55, "sawtooth", 0.35], [77.8, "sawtooth", 0.22], [110.5, "triangle", 0.25], [41, "sine", 0.5]]) {
+      const o = a.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + len);
+      const g = a.createGain(); g.gain.value = lv;
+      o.connect(g).connect(lp); o.start(t); o.stop(t + len + 0.05);
+    }
+    // two slow heartbeats
+    for (const hb of [0.5, 1.35]) {
+      const o = a.createOscillator(); o.type = "sine";
+      o.frequency.setValueAtTime(70, t + hb); o.frequency.exponentialRampToValueAtTime(38, t + hb + 0.18);
+      const g = a.createGain();
+      g.gain.setValueAtTime(0.0001, t + hb); g.gain.exponentialRampToValueAtTime(0.6, t + hb + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + hb + 0.22);
+      o.connect(g).connect(master); o.start(t + hb); o.stop(t + hb + 0.25);
+    }
+    // a cold whisper: breathy noise swelling in and out
+    const src = a.createBufferSource(); src.buffer = noise; src.loop = true;
+    const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 4; bp.frequency.setValueAtTime(1800, t); bp.frequency.exponentialRampToValueAtTime(600, t + len);
+    const wg = a.createGain(); wg.gain.setValueAtTime(0.0001, t); wg.gain.exponentialRampToValueAtTime(0.12, t + 1.2); wg.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(bp).connect(wg).connect(master); src.start(t); src.stop(t + len + 0.05);
+  }
+
+  window.SFX = { cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, reflectSound, bounceSound, landSound, whiffSound, darkSound, setVolume };
 })();

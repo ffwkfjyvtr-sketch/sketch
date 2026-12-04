@@ -109,8 +109,15 @@
   const hasFreeCast = (p) => (p.hand || []).some((c) => c.freeCast);
   // Add-ons: weapon add-ons, and items like Power Powder that only add ATK to a weapon attack.
   const isAddon = (c) => !!c.addon && (c.type === "weapon" || c.type === "item");
+  // A passed card (BOMBA) can't go straight back to whoever handed it over, for a few turns.
+  const PASS_BACK_LOCK = 5;
+  const curPlayers = () => (state.running ? state.players : view?.players || []);
+  const curTurn = () => (state.running ? state.turnCount : view?.turnCount ?? 0);
+  const recentGiver = (c) => (c.passedFrom != null && curTurn() - (c.passedAt ?? -99) < PASS_BACK_LOCK ? c.passedFrom : null);
+  const passTargets = (p, c) => curPlayers().filter((x) => x.alive && !sameTeam(p, x) && x.id !== recentGiver(c));
   function canUse(p, c) {
     if (c.type === "armor") return false;
+    if ((c.effects || []).some((e) => e.kind === "passCard") && !passTargets(p, c).length) return false; // nobody it may go to yet
     if (c.type === "item" && (c.addon || c.freeCast || c.saveAt || c.mortarFor)) return false; // work alongside something else / while held
     if (c.type === "spell") return !c.guard && !isBoost(c) && (p.mp >= (c.mpCost || 0) || hasFreeCast(p)) && !hasStatusFlag(p, "blocksSpells");
     return true;
@@ -244,6 +251,16 @@
       sync();
     }
   }
+  // A %-attack rolls against one target: shown on the battlefield (HIT!/MISS!) with a hit or whiff sound.
+  // Returns true if it lands. Dark Cloud (sureHit) always lands.
+  async function rollHit(t, chance) {
+    const lands = chance == null || hasStatusFlag(t, "sureHit") || Math.random() < chance;
+    if (chance == null) return true;
+    fx("roll", { target: t.id, hit: lands });
+    if (!lands) log(`${nm(t)} avoids it.`);
+    await sleep(lands ? 450 : 800); // let everyone see the roll before moving on
+    return lands;
+  }
   // A dead player's last-shot weapon fires at their killer (or a random enemy if that's not possible).
   async function lastShot(p, card, killer) {
     const enemies = enemiesOf(p);
@@ -254,7 +271,7 @@
     fx("play", { player: p.id, targets: [t.id], cards: [strip(card)], power, element: card.element || "none" });
     sync();
     await sleep(C.fxDelay ?? 900);
-    if (hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= hit) { log(`${nm(t)} avoids it.`); return; }
+    if (!(await rollHit(t, hit))) return;
     await attack(p, t, power, card.element || "none", { weapon: true, cards: [strip(card)] });
   }
   async function resolveDemon(p, d) {
@@ -294,7 +311,7 @@
     }
     // Hand limit: a full hand can't take more (the card is discarded).
     if (p.hand.length >= C.maxHand) { log(`${nm(p)}'s hand is full, so ${esc(cardName(c))} is discarded.`); return; }
-    delete c.disguise; delete c.dreamt;
+    delete c.disguise; delete c.dreamt; delete c.passedFrom; delete c.passedAt;
     if (hasStatusFlag(p, "dream")) {
       c.dreamt = true; // given while dreaming: shown in a haze, it may or may not be what it looks like
       if (Math.random() < 0.5) {
@@ -490,7 +507,7 @@
       : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts));
     const ans = await ask(def, {
       kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce, weapon: !!opts.weapon,
-      reflected: !!opts.reflected, cards: atkCards, usable: [...usable, ...guardsAvail].map((c) => c.uid),
+      reflected: !!opts.reflected, counter: !!opts.counter, bounced: !!opts.bounced, cards: atkCards, usable: [...usable, ...guardsAvail].map((c) => c.uid),
       oneDefense: hasStatusFlag(def, "oneDefense"),
       guards: guardsAvail.map((c) => c.uid),
     });
@@ -541,7 +558,7 @@
     if (!reflects && bounceBy) {
       // Bounce: the miracle flies off at a random player. Could be anyone, even you or your allies.
       const to = pick(state.players.filter((x) => x.alive));
-      fx("reflect", { from: def.id, to: to.id });
+      fx("bounce", { from: def.id, to: to.id });
       log(`🎯 ${nm(def)} bounces the miracle away... it flies at ${to === def ? "themselves" : nm(to)}!`);
       await sleep(500);
       const dealt = await attack(att, to, power, element, { ...opts, cards: atkCards, bounced: true });
@@ -558,6 +575,10 @@
     let dmg = Math.max(0, power - block);
     // Dark attack: any damage at all (or blocking with Dark armor) drops HP to 0.
     if (element === "dark" && (dmg > 0 || chosen.some((a) => a.element === "dark" && !isRing(a))) && def.alive) { // a ring's element is just for looks
+      // Darkness falls over the whole screen with an ominous cue, then the blow lands.
+      fx("darkko", { target: def.id });
+      sync();
+      await sleep(C.darkKoTime ?? 1800);
       log(`🌑 Dark strike! ${nm(def)} is struck down.`, "big");
       dmg = Math.max(dmg, def.hp);
     }
@@ -603,8 +624,8 @@
       for (const r of counters) {
         if (!att.alive || !def.alive) break;
         log(`💍 ${esc(cardName(r))} flares: ${nm(def)} strikes back!`);
-        if (!hasStatusFlag(att, "sureHit") && Math.random() >= r.ring.counter) { log(`${nm(att)} avoids it.`); continue; }
-        await attack(def, att, dmg * (r.ring.counterMult || 1), r.element || "none", { weapon: true, cards: [strip(r)] });
+        if (!(await rollHit(att, r.ring.counter >= 1 ? null : r.ring.counter))) continue;
+        await attack(def, att, dmg * (r.ring.counterMult || 1), r.element || "none", { weapon: true, counter: true, cards: [strip(r)] });
       }
       lastHit = hit;
     }
@@ -691,7 +712,9 @@
   // Hand the card being played over to the target (e.g. BOMBA).
   function passCard(p, t, card) {
     if (!card || !t.alive) return;
-    receive(t, { ...card, uid: ++uid });
+    const passed = { ...card, uid: ++uid };
+    receive(t, passed);
+    passed.passedFrom = p.id; passed.passedAt = state.turnCount; // remembered: it can't come straight back
     log(`🎁 ${nm(p)} hands ${esc(cardName(card))} to ${nm(t)}!`);
     sync();
   }
@@ -743,7 +766,7 @@
     await sleep(C.fxDelay ?? 900);
     for (const t of targets) {
       if (!t.alive || !owner.alive) continue;
-      if (move.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= move.hit) { log(`${nm(t)} avoids it.`); continue; }
+      if (!(await rollHit(t, move.hit))) continue;
       let dealt = 0, by = owner, to = t;
       // Attacks go through the normal defend step: armor, element rules, reflection (a reflected move hits the owner).
       if (move.attack) {
@@ -814,7 +837,7 @@
     if (t === "self") return [chosen || p];
     if (t === "all_enemies") return enemiesOf(p);
     if (t === "all") return state.players.filter((x) => x.alive);
-    if (t === "random_enemy") { const e = enemiesOf(p); return e.length ? [pick(e)] : []; }
+    if (t === "random_enemy") { const e = (card.effects || []).some((x) => x.kind === "passCard") ? passTargets(p, card) : enemiesOf(p); return e.length ? [pick(e)] : []; }
     // Dangerous Pestle: any living player at all, allies and yourself included.
     if (t === "random_any") { const o = state.players.filter((x) => x.alive); return o.length ? [pick(o)] : []; }
     return chosen ? [chosen] : [];
@@ -865,7 +888,7 @@
       const inevitable = all.some((c) => c.inevitable);
       for (const t of targets) {
         // %ATK weapon: each target is hit only with the card's chance (always, with Dark Cloud).
-        if (!area && card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
+        if (!area && !(await rollHit(t, card.hit))) continue;
         await attack(p, t, power, element, { pierce, inevitable, weapon: true });
         const hit = lastHit, h = card.onHit; // after a reflection, the victim is the attacker
         // Life-stealing weapon: the attacker heals by the damage it dealt (not when it bounced back).
@@ -883,17 +906,14 @@
     } else {
       for (const target of targets) {
         // Miracles that hit every enemy land on each one only with their chance (always, with Dark Cloud).
-        if (card.hit != null && target.alive && !hasStatusFlag(target, "sureHit") && Math.random() >= card.hit) { log(`${nm(target)} avoids it.`); continue; }
+        if (target.alive && !(await rollHit(target, card.hit))) continue;
         let by = p, t = target; // who the card works from / on
         for (const e of card.effects || []) {
           const fn = EFFECTS[e.kind];
           if (!fn) { log(`(unknown effect "${esc(e.kind)}")`); continue; }
           if (!t.alive) continue;
           // %ATK effects only land with their chance (always, if the target has Dark Cloud).
-          if (e.chance != null && !hasStatusFlag(t, "sureHit") && Math.random() >= e.chance) {
-            log(`${nm(t)} avoids it.`);
-            continue;
-          }
+          if (!(await rollHit(t, e.chance))) continue;
           lastHit = null;
           await fn(api, by, t, e, card);
           // Reflected: the rest of the card (statuses etc.) now goes from the reflector onto the caster.
@@ -1467,8 +1487,10 @@
     const layer = $("#chat-floats"); if (!layer) return;
     const d = el("div", "chat-float" + (msg.room === "team" ? " team" : "") + (msg.from.id === net.myId ? " mine" : ""),
       `${msg.room === "team" ? "<i>[team]</i> " : ""}<b style="color:${esc(msg.from.color)}">${esc(msg.from.name)}</b>: ${esc(msg.text)}`);
-    d.style.left = `${8 + Math.random() * 60}%`;
-    d.style.animationDuration = `${9 + Math.min(4, msg.text.length / 40)}s`;
+    d.style.animationDuration = `${16 + Math.min(6, msg.text.length / 30)}s`; // slow, longer messages slower still
+    // Tied to the page, not the window: it starts at the bottom of what you're looking at and scrolls with the site.
+    layer.style.height = `${document.documentElement.scrollHeight}px`;
+    d.style.top = `${window.scrollY + window.innerHeight - 10}px`;
     d.addEventListener("animationend", () => d.remove());
     layer.appendChild(d);
   }
@@ -1848,8 +1870,33 @@
           renderStage();
         }
         break;
+      case "darkko": {
+        // Dark K.O.: an ominous sound and darkness creeping over the whole screen for a few seconds.
+        try { window.SFX?.darkSound(); } catch (e) {}
+        const who = viewPlayer(d.target);
+        document.getElementById("dark-fx")?.remove();
+        const ov = el("div", "", `<div class="dark-eyes"><span></span><span></span></div><div class="dark-text">${who ? nm(who) : "They"} should have defended.</div>`);
+        ov.id = "dark-fx";
+        document.body.appendChild(ov);
+        setTimeout(() => ov.remove(), 6200);
+        break;
+      }
+      case "roll":
+        // A %-attack's roll against one target: mark the slot, pop a word over the player, play a sound.
+        try { window.SFX?.[d.hit ? "landSound" : "whiffSound"](); } catch (e) {}
+        if (lastPlay && (lastPlay.targets || []).includes(d.target) && !lastPlay.defense[d.target]?.cards) {
+          lastPlay.defense[d.target] = d.hit ? { hitRoll: true } : { miss: true };
+          renderStage();
+        }
+        if (!d.hit) floatText(d.target, "MISS!", "miss");
+        break;
       case "strike": flyBetween(playerEls.get(d.from), playerEls.get(d.to), esc(d.icon), "projectile", 420); break;
-      case "reflect": flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420); break;
+      case "reflect":
+        try { window.SFX?.reflectSound(); } catch (e) {}
+        flyBetween(playerEls.get(d.from), playerEls.get(d.to), "💠", "projectile", 420); break;
+      case "bounce":
+        try { window.SFX?.bounceSound(); } catch (e) {}
+        flyBetween(playerEls.get(d.from), playerEls.get(d.to), "🎯", "projectile", 520); break;
       case "damage":
         try { window.SFX?.hitSound(d.amount); } catch (e) {} // whip crack for anyone taking unblocked damage
         floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake");
@@ -1958,7 +2005,16 @@
     if (c.type === "weapon") return (c.addon ? `+${atkText(c)} ATK` : `ATK ${atkText(c)}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "") + (c.defense ? ` · DEF ${c.defense}` : "");
     if (c.ring) return "💍 Ring";
     if (c.type === "armor") return `DEF ${c.defense}${c.magic ? " ✦" : ""}`;
-    if (c.type === "spell") return (c.boost ? `+${c.boost} ATK · ` : "") + `${c.mpCost || 0} MP` + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
+    if (c.type === "spell") {
+      // Miracles show what they hit or block for (their MP cost is in the top corner); otherwise nothing.
+      const hit = c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "";
+      const dmg = (c.effects || []).filter((e) => e.kind === "damage" || e.kind === "drain").reduce((n, e) => n + (e.amount || 0), 0);
+      if (dmg) return `ATK ${dmg}${hit}`;
+      if (c.boost) return `+${c.boost} ATK`;
+      if (c.boostMult) return `ATK ×${c.boostMult}`;
+      if (c.guard?.defense) return `DEF ${c.guard.defense}`;
+      return "";
+    }
     return cardName(c); // items: their name
   }
   // Everything about a card, as hover text (for compact cards in your hand).
@@ -1982,7 +2038,9 @@
       const d = el("div", `card compact type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}${c._haze ? " dream-haze" : ""}`);
       d.innerHTML = `
         <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
-        <div class="cstat">${esc(compactStat(c))}</div>`;
+        <div class="cstat">${esc(compactStat(c)) || "&nbsp;"}</div>
+        ${ce !== "none" ? `<span class="el-badge" title="${esc(ELEMENTS[ce]?.label || ce)}">${ELEMENTS[ce]?.icon || ""}</span>` : ""}
+        ${c.type === "spell" ? `<span class="mp-badge" title="MP cost">${c.mpCost || 0} MP</span>` : ""}`;
       return d;
     }
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}${c._haze ? " dream-haze" : ""}`);
@@ -2104,6 +2162,8 @@
     const slot = el("div", "defense-slot");
     slot.append(el("div", "stage-label", nm(t)));
     if (!d) slot.append(el("div", "stage-empty", power != null ? "defending..." : "target"));
+    else if (d.miss) slot.append(el("div", "stage-total roll-miss", "💨 MISS!"));
+    else if (d.hitRoll) slot.append(el("div", "stage-total roll-hit", "🎯 HIT!"));
     else if (d.cards?.length) {
       const step = (C.revealStep ?? 380) / 1000;
       // Reveal one by one only the first time, and not for your own cards.
@@ -2150,7 +2210,7 @@
       const att = viewPlayer(req.attacker);
       rKey = `inc:${seq}`;
       rBuild = () => {
-        R.append(el("div", "stage-label", `${att ? nm(att) : "Someone"} ${req.reflected ? "bounces it back at you!" : "attacks you!"}`));
+        R.append(el("div", "stage-label", req.bounced ? "A bounced miracle flies at you!" : `${att ? nm(att) : "Someone"} ${req.reflected ? "reflects it back at you!" : req.counter ? "strikes back at you!" : "attacks you!"}`));
         const seen = lastPlay && lastPlay.shown && lastPlay.player === req.attacker && !req.reflected;
         if (req.cards?.length) R.append(cardRow(req.cards, !seen));
         R.append(el("div", "stage-total", `⚔ ${req.power} ${req.element !== "none" ? elChip(req.element) : ""}`));
@@ -2327,7 +2387,10 @@
     let newCount = 0;
     // Dream: some of your cards look like other cards (they still work as themselves).
     const dreaming = self && hasStatusFlag(self, "dream");
-    const handShown = (self?.hand || []).map(dreamView);
+    // Always sorted: weapons, then armor, then items, then miracles (by how each card looks, so Dream isn't given away).
+    const TYPE_ORDER = { weapon: 0, armor: 1, item: 2, spell: 3 };
+    const handShown = (self?.hand || []).map(dreamView)
+      .map((c, i) => [c, i]).sort((a, b) => (TYPE_ORDER[a[0].type] ?? 9) - (TYPE_ORDER[b[0].type] ?? 9) || a[1] - b[1]).map(([c]) => c);
     // Pray: always the first slot; only usable on your turn when you can't attack.
     if (self && self.alive) {
       const canPray = active && ui.mode === "pick" && !hasAttackOption(self, view.players);

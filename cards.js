@@ -638,8 +638,8 @@ window.CARDS = [
 
   // ----- Items -----
   { id: "bomba",     name: "BOMBA",         type: "item", target: "random_enemy", explodeChance: 0.01, explodeDamage: 1000,
-    weight: 1, price: 5, art: "💣", effects: [{ kind: "passCard" }],
-    desc: "In your hand: 1% chance each turn to explode for 1000 damage." },
+    weight: 1, price: 5, art: "💣", effects: [{ kind: "passCard" }], noDiscard: true,
+    desc: "In your hand: 1% chance each turn to explode for 1000 damage. Can't be discarded, and can't be handed back to whoever gave it to you for 5 turns." },
   { id: "godkiller", name: "Godkiller",     type: "item", target: "enemy", needsGuardian: true, weight: 1, price: 20, art: "🗡️",
     effects: [{ kind: "slayGuardian" }, { kind: "selfDamage", amount: 10, reason: "the Godkiller" }] },
   { id: "spiritbell", name: "Spirit Bell",   type: "item", target: "self", selfOnly: true, weight: 2, price: 8, art: "🔔",

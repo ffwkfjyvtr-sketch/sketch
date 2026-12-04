@@ -297,17 +297,42 @@ table.form td { padding: 4px 6px; }
 }
 .log-line { padding: 1px 0; }
 
-/* ---------- chat: floating messages + a button that opens the full chat ---------- */
-#chat-floats { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 900; }
-.chat-float {
-  position: absolute; bottom: -40px; max-width: 34%;
-  background: rgba(255, 255, 255, .92); color: var(--text); border: 1px solid var(--edge);
-  box-shadow: 2px 2px 0 rgba(0, 0, 0, .3); padding: 3px 8px; font-size: 13px; overflow-wrap: anywhere;
-  animation: chat-rise 10s linear forwards;
+/* Dark K.O.: darkness creeps in over the whole screen, then lifts after a few seconds. */
+#dark-fx {
+  position: fixed; inset: 0; z-index: 3000; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(10, 0, 20, .82) 0%, rgba(0, 0, 0, .97) 70%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  animation: dark-fall 6.2s ease-in-out forwards;
 }
-.chat-float.team { background: rgba(255, 246, 214, .94); border-color: var(--gold); }
-.chat-float.mine { border-color: var(--green-700); }
-.chat-float i { color: #8a6d10; font-style: normal; font-size: 11px; }
+/* about 1 s to fall, 3+ s of full darkness, then it lifts */
+@keyframes dark-fall {
+  0% { opacity: 0; } 16% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; }
+}
+#dark-fx .dark-eyes { display: flex; gap: 46px; animation: dark-eyes 6.2s ease-in-out forwards; }
+#dark-fx .dark-eyes span { width: 26px; height: 9px; border-radius: 50%; background: #c084fc; box-shadow: 0 0 14px 5px #7e22ce; }
+@keyframes dark-eyes { 0%, 14% { opacity: 0; transform: scaleY(.1); } 24% { opacity: 1; transform: scaleY(1); } 68% { opacity: 1; } 78%, 100% { opacity: 0; transform: scaleY(.1); } }
+#dark-fx .dark-text {
+  font-family: var(--head); font-size: 26px; font-weight: bold; letter-spacing: 2px; color: #e9d5ff;
+  text-shadow: 0 0 10px #7e22ce, 2px 2px 0 #000; opacity: 0; animation: dark-text 6.2s ease-in-out forwards;
+}
+@keyframes dark-text { 0%, 22% { opacity: 0; } 34%, 72% { opacity: 1; } 90%, 100% { opacity: 0; } }
+
+/* %-attack rolls on the battlefield */
+.stage-total.roll-hit { background: #7f1d1d; color: #fff; }
+.stage-total.roll-miss { background: #e7e5e4; color: #57534e; text-shadow: none; }
+
+/* ---------- chat: floating messages + a button that opens the full chat ---------- */
+#chat-floats { position: absolute; top: 0; left: 0; width: 100%; pointer-events: none; overflow: hidden; z-index: 900; }
+.chat-float {
+  position: absolute; left: 50%; margin-left: -30%; width: 60%; text-align: center;
+  background: none; border: 0; box-shadow: none; padding: 0;
+  color: #fff; font-family: var(--head); font-size: 24px; font-weight: bold; overflow-wrap: anywhere;
+  text-shadow: 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; /* readable on any background */
+  animation: chat-rise 18s linear forwards;
+}
+.chat-float b { text-shadow: 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+.chat-float.team { color: #ffe98a; }
+.chat-float i { color: #ffe98a; font-style: normal; font-size: 16px; }
 @keyframes chat-rise {
   0% { transform: translateY(0); opacity: 0; }
   6% { opacity: 1; }
@@ -574,6 +599,29 @@ body.apocalypse #room-badge { color: #ffd2c4; }
 
 /* ---------- compact cards in your hand: picture + one stat line ---------- */
 .card.compact { min-height: 0; }
+/* Hand cards: the element shows in a thick coloured border, a tinted background,
+   a coloured stat bar and a small badge in the corner of the picture. */
+.card.compact { border-width: 3px; }
+.card.compact .cstat { color: #fff; text-shadow: 1px 1px 0 rgba(0, 0, 0, .45); font-weight: bold; }
+.card.compact .el-badge {
+  position: absolute; top: 5px; left: 5px; z-index: 2; width: 18px; height: 18px; line-height: 18px;
+  text-align: center; font-size: 12px; border: 1px solid rgba(0, 0, 0, .5); box-shadow: 1px 1px 0 rgba(0, 0, 0, .35);
+}
+.card.compact.elc-none  { border-color: #c9c7bd; background: linear-gradient(#ffffff, #f4f2ea); } .card.compact.elc-none  .cstat { background: linear-gradient(#e7e5dc, #cfccc0); color: #3a3a34; text-shadow: none; }
+.card.compact.elc-fire  { border-color: #c0261f; background: linear-gradient(#ffd9d3, #f59a8c); } .card.compact.elc-fire  .cstat { background: linear-gradient(#e8574f, #b11f19); } .card.compact.elc-fire  .el-badge { background: #fbd5d0; }
+.card.compact.elc-water { border-color: #1d63bf; background: linear-gradient(#d6e6ff, #8fb8f2); } .card.compact.elc-water .cstat { background: linear-gradient(#4f93e6, #1a58ad); } .card.compact.elc-water .el-badge { background: #d6e6ff; }
+.card.compact.elc-wood  { border-color: #c4680b; background: linear-gradient(#ffe6c4, #f5b66a); } .card.compact.elc-wood  .cstat { background: linear-gradient(#f29a3a, #c4680b); } .card.compact.elc-wood  .el-badge { background: #ffe6c4; }
+.card.compact.elc-earth { border-color: #5a564e; background: linear-gradient(#e6e2d8, #b9b2a2); } .card.compact.elc-earth .cstat { background: linear-gradient(#9a958b, #5a564e); } .card.compact.elc-earth .el-badge { background: #e6e2d8; }
+.card.compact.elc-light { border-color: #c79f05; background: linear-gradient(#fff6c2, #f5d966); } .card.compact.elc-light .cstat { background: linear-gradient(#f5d94a, #c79f05); color: #3a2c00; text-shadow: none; } .card.compact.elc-light .el-badge { background: #fff6c2; }
+.card.compact.elc-dark  { border-color: #4c1d7a; background: linear-gradient(#e4d4f5, #a983d6); } .card.compact.elc-dark  .cstat { background: linear-gradient(#8e55c4, #4c1d7a); } .card.compact.elc-dark  .el-badge { background: #e4d4f5; }
+/* A miracle's MP cost, in the top-right corner of the picture. */
+.card.compact .mp-badge {
+  position: absolute; top: 5px; right: 5px; z-index: 2; padding: 0 4px; height: 18px; line-height: 18px;
+  font-size: 10px; font-weight: bold; color: #fff; text-shadow: 1px 1px 0 rgba(0, 0, 0, .5);
+  background: linear-gradient(#4f8fe6, #1f56a8); border: 1px solid rgba(0, 0, 0, .55); box-shadow: 1px 1px 0 rgba(0, 0, 0, .35);
+}
+/* Unusable cards stay faded but keep their colour, so you can still read the element. */
+.card.compact.disabled { opacity: .55; filter: grayscale(.2); }
 .card.compact .cart { height: 96px; margin: 3px 3px 0; }
 .card.compact .cstat { font-size: 12px; padding: 4px 3px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hand .card.pray-card { min-height: 0; }
