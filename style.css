@@ -588,7 +588,7 @@ table.form td { padding: 4px 6px; }
 .aim-note { flex-basis: 100%; text-align: center; color: var(--muted); }
 
 /* ---------- newly drawn card: a quick, subtle slide into the hand ---------- */
-.card.drawn { animation: drawIn .55s cubic-bezier(.2, .8, .3, 1) backwards; }
+.card.drawn { animation: drawIn .5s cubic-bezier(.2, .8, .3, 1) backwards; }
 @keyframes drawIn {
   from { transform: translate(-30px, -36px) rotate(-6deg) scale(.85); opacity: 0; }
   to   { transform: none; opacity: 1; }

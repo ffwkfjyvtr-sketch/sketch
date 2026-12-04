@@ -1917,7 +1917,8 @@
       }, delay);
     });
   }
-  const DRAW_MS = 600;
+  const DRAW_MS = 500; // one card's draw animation; cards are drawn one after another
+  let drawQueueEnd = 0;  // when the last queued draw animation finishes
   let turnKey = null; // whose turn the battlefield is showing
 
   function centerOf(e) {
@@ -2093,7 +2094,7 @@
 
   function resetBoard() {
     $("#players").innerHTML = ""; playerEls.clear();
-    lastPlay = null; stageKey = null; seenHand.clear(); turnKey = null;
+    lastPlay = null; stageKey = null; seenHand.clear(); drawQueueEnd = 0; turnKey = null;
     $("#stage-left").innerHTML = ""; $("#stage-right").innerHTML = "";
   }
   function onGameStart() {
@@ -2610,7 +2611,15 @@
     }
     for (const c of handShown) {
       const ce = cardEl(c, clickable(c, false), true);
-      if (!seenHand.has(c.uid)) seenHand.set(c.uid, now + newCount++ * 110); // newly drawn
+      if (!seenHand.has(c.uid)) {
+        // Newly drawn: cards come in one after another (DRAW_MS each), queued after any still arriving,
+        // each with its own draw sound as it starts sliding in.
+        const start = Math.max(now, drawQueueEnd);
+        drawQueueEnd = start + DRAW_MS;
+        seenHand.set(c.uid, start);
+        newCount++;
+        setTimeout(() => { try { window.SFX?.play("card_draw"); } catch (e) {} }, start - now);
+      }
       const since = now - seenHand.get(c.uid);
       if (since < DRAW_MS) {
         // Slide it in; a negative delay resumes mid-animation after a re-render.
@@ -2638,7 +2647,6 @@
       };
       discardSlot.appendChild(dc);
     }
-    if (newCount) { try { window.SFX?.play("card_draw"); } catch (e) {} } // new cards arrived in your hand
     if (!(self?.hand || []).length) hand.append(el("div", "stage-empty", self && !self.alive ? "(ur out!!)" : "(no cards)"));
 
     // Learned miracles: cast again any turn (or when attacked, for defensive ones) if you have the MP.
