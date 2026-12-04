@@ -138,6 +138,16 @@ window.EFFECTS = {
 // target "random_enemy": the card hits a random enemy (no aiming).
 // Optional on armor: neutralize: true (when used to defend, the attack loses its element).
 // Optional on any card: needsGuardian: true (can only target a player who has a guardian).
+// Optional on weapons: defense: N (it can also be used as armor that blocks N).
+// Optional on weapons: blockVs: "miracle" (when hit by a miracle, use it to block it completely).
+// Optional on any card: bounceVs: "miracle" (when hit by a miracle, use it to send the
+//   attack at a random living player, which can be you or an ally).
+// Optional on weapons: freeCast: true (while in hand, a miracle you can't afford can be cast
+//   for free; the card is used up and replaced).
+// Optional on weapons: lifesteal: true (the attacker heals by the damage dealt).
+// Optional on weapons: reflectVs: "<element>" (when attacked by a weapon of that element,
+//   it can be used to bounce the attack back, like Mirror armor), or reflectVs: "miracle"
+//   (bounces any miracle attack back at the caster).
 // Optional on weapons: lastShot: { power, hit } (if you die with it in hand, it fires
 //   once at whoever killed you, or a random enemy, with that ATK and hit chance).
 // Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
@@ -250,6 +260,53 @@ window.CARDS = [
     lastShot: { power: 30, hit: 0.75 },
     desc: "If you die with it in hand: one last shot, 75% to hit for 30 ATK Light at whoever killed you." },
   { id: "gamersword", name: "Gamer Sword", type: "weapon", power: 30, element: "none", weight: 1, price: 30 },
+  { id: "spikedbelt", name: "Spiked Belt", type: "weapon", power: 4, element: "none", defense: 2, weight: 3, price: 3,
+    desc: "Attack with it, or block 2 with it when attacked." },
+  { id: "battleball", name: "Battle Ball", type: "weapon", power: 4, element: "none", weight: 5, price: 4, addon: true },
+  { id: "strikingironplate", name: "Striking Iron Plate", type: "weapon", power: 5, element: "none", defense: 7, weight: 2, price: 3,
+    desc: "Attack with it, or block 7 with it when attacked." },
+  { id: "ricochetsword", name: "Ricochet Sword", type: "weapon", power: 5, element: "none", reflectVs: "none", weight: 2, price: 10,
+    desc: "When attacked by a no-element weapon: use it to bounce the attack back." },
+  { id: "warriorsbow", name: "Warrior's Bow", type: "weapon", power: 5, element: "none", weight: 4, price: 5, addon: true },
+  { id: "elbowsack", name: "Elbow Sack", type: "weapon", power: 6, element: "none", defense: 3, weight: 3, price: 3,
+    desc: "Attack with it, or block 3 with it when attacked." },
+  { id: "jetyoyo", name: "Jet Yo-yo", type: "weapon", power: 6, element: "none", weight: 3, price: 6, addon: true },
+  { id: "vampiricsword", name: "Vampiric Sword", type: "weapon", power: 7, element: "none", lifesteal: true, weight: 2, price: 10,
+    desc: "Heals you by the damage it deals." },
+  { id: "unknownfeather", name: "Unknown Feather", type: "weapon", power: 7, element: "none", weight: 2, price: 7, addon: true },
+  { id: "hellscissors", name: "Hell Scissors", type: "weapon", power: 8, element: "none", weight: 1, price: 15,
+    onHit: { status: "hell" }, desc: "Gives the target 😈 Hell disease on hit." },
+  { id: "psychiccard", name: "Psychic Card", type: "weapon", power: 8, element: "none", weight: 1, price: 8, addon: true },
+  { id: "skyharpoon", name: "Sky Harpoon", type: "weapon", power: 9, element: "none", weight: 1, price: 5, addon: true, bounceVs: "miracle",
+    desc: "When hit by a miracle: bounce it at a random player (could be anyone, even you)." },
+  { id: "galesword", name: "Gale Sword", type: "weapon", power: 9, element: "none", weight: 2, price: 10,
+    onHit: { status: "cold" }, desc: "Gives the target 🤧 Cold on hit." },
+  { id: "trickspear", name: "Trick Spear", type: "weapon", power: 10, element: "none", weight: 2, price: 10,
+    onHit: { status: "dream", turns: 3 }, desc: "Gives the target Dream on hit (3 turns)." },
+  { id: "swordshield", name: "Sword Shield", type: "weapon", power: 10, element: "none", defense: 10, weight: 1, price: 15,
+    desc: "Attack with it, or block 10 with it when attacked." },
+  { id: "reflectsword", name: "Reflect Sword", type: "weapon", power: 10, element: "none", reflectVs: "none", weight: 1, price: 5,
+    desc: "When attacked by a no-element weapon: use it to bounce the attack back." },
+  { id: "moonlightaxe", name: "Moonlight Axe", type: "weapon", power: 10, element: "none", reflectVs: "miracle", weight: 1, price: 10,
+    desc: "When attacked by a miracle: use it to bounce the miracle back at the caster." },
+  { id: "hexagonofdoom", name: "Hexagon of Doom", type: "weapon", power: 11, element: "none", weight: 1, price: 15,
+    onHit: { status: "darkcloud", turns: 3 }, desc: "Gives the target ☁️ Dark Cloud on hit (3 turns)." },
+  { id: "angelknife", name: "Angel Knife", type: "weapon", power: 11, element: "none", blockVs: "miracle", weight: 1, price: 15,
+    desc: "When attacked by a miracle: use it to block the miracle completely." },
+  { id: "wheelofterror", name: "Wheel of Terror", type: "weapon", power: 11, element: "none", weight: 1, price: 10, addon: true },
+  { id: "smashaxe", name: "Smash Axe", type: "weapon", power: 12, element: "none", weight: 2, price: 4 },
+  { id: "realvampiresword", name: "Real Vampire Sword", type: "weapon", power: 12, element: "none", lifesteal: true, weight: 1, price: 15,
+    desc: "Heals you by the damage it deals." },
+  { id: "spiritstaff", name: "Spirit Staff", type: "weapon", power: 12, element: "none", freeCast: true, weight: 1, price: 20,
+    desc: "Attack with it, or: cast a miracle you don't have the MP for, for free (uses up the staff)." },
+  { id: "spearinfineview", name: "Spear in Fine View", type: "weapon", power: 13, element: "none", weight: 2, price: 5 },
+  { id: "fiercegalesword", name: "Fierce Gale Sword", type: "weapon", power: 13, element: "none", weight: 1, price: 15,
+    onHit: { status: "cold" }, desc: "Gives the target 🤧 Cold on hit." },
+  { id: "legendarysheath", name: "Legendary Sword's Sheath", type: "weapon", power: 13, element: "none", defense: 1, weight: 2, price: 3,
+    desc: "Attack with it, or block 1 with it when attacked." },
+  { id: "angelsword", name: "Angel Sword", type: "weapon", power: 13, element: "none", blockVs: "miracle", weight: 1, price: 15,
+    desc: "When attacked by a miracle: use it to block the miracle completely." },
+  { id: "combattop", name: "Combat Top", type: "weapon", power: 13, element: "none", weight: 1, price: 10, addon: true },
 
   // ----- Armor -----
   { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 8, price: 3 },

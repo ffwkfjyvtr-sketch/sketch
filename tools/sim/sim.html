@@ -46,7 +46,8 @@ window.__onDmg = (t, amt, reason) => { if (!t.alive || amt <= 0) return; amt = M
 window.__onHeal = (t, n) => { if (!t.alive || n <= 0) return; const real = Math.min(n, (window.GAME_CONFIG.maxHP) - t.hp); S.healed += real; inc(S.healBy, curCard || "status/other", real); };
 window.__onKill = () => S.kos++;
 
-let src = read("game.js");
+let src = read("game.js").replace(/\r\n/g, "\n"); // Windows checkouts have CRLF; the patches use \n
+
 const patch = (from, to) => { if (!src.includes(from)) throw new Error("patch not found: " + from.slice(0, 60)); src = src.replace(from, to); };
 patch("function drawCard() { return { ...weighted(CARDS), uid: ++uid }; }",
       "function drawCard() { const c = { ...weighted(CARDS), uid: ++uid }; window.__onDraw(c); return c; }");

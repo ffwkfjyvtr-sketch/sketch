@@ -40,6 +40,11 @@
   const allowsChosenTarget = (c) => needsChosenTarget(c) || cardTarget(c) === "self";
   // ---- Miracles (spell cards): learned when cast, re-castable from the learned list ----
   const isMiracle = (c) => c.type === "spell";
+  // Armor, or a weapon that can also block (it has a defense value, like Spiked Belt).
+  const blocks = (c) => c.type === "armor" || (c.type === "weapon" && c.defense > 0);
+  // Cards that turn an attack around instead of blocking it (Ricochet Sword, Moonlight Axe, Sky Harpoon).
+  // Angel Knife (blockVs) fully stops a miracle; it skips the stacking check the same way.
+  const turnsAttack = (c) => c.type !== "armor" && (c.reflectVs != null || !!c.bounceVs || !!c.blockVs);
   const isGuard = (c) => isMiracle(c) && !!c.guard;   // defensive: used when you're attacked
   const isBoost = (c) => isMiracle(c) && c.boost > 0; // weapon boost: added to a weapon combo
   const cardName = (c) => (isMiracle(c) ? `<${c.name}>` : c.name);
@@ -85,9 +90,11 @@
     for (const c of cards) if (canStack([...out, c], atk)) out.push(c);
     return out;
   }
+  // Spirit Staff (freeCast) in hand: a miracle you can't afford can be cast for free, using up the staff.
+  const hasFreeCast = (p) => (p.hand || []).some((c) => c.freeCast);
   function canUse(p, c) {
     if (c.type === "armor") return false;
-    if (c.type === "spell") return !c.guard && !c.boost && p.mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells");
+    if (c.type === "spell") return !c.guard && !c.boost && (p.mp >= (c.mpCost || 0) || hasFreeCast(p)) && !hasStatusFlag(p, "blocksSpells");
     return true;
   }
   function armorValue(a) { return a.defense || 0; }
@@ -268,10 +275,13 @@
     }
     // Hand limit: a full hand can't take more (the card is discarded).
     if (p.hand.length >= C.maxHand) { log(`${nm(p)}'s hand is full, so ${esc(cardName(c))} is discarded.`); return; }
-    delete c.disguise;
-    if (hasStatusFlag(p, "dream") && Math.random() < 0.5) {
-      const other = CARDS.filter((x) => x.id !== c.id);
-      if (other.length) c.disguise = { ...pick(other) };
+    delete c.disguise; delete c.dreamt;
+    if (hasStatusFlag(p, "dream")) {
+      c.dreamt = true; // given while dreaming: shown in a haze, it may or may not be what it looks like
+      if (Math.random() < 0.5) {
+        const other = CARDS.filter((x) => x.id !== c.id);
+        if (other.length) c.disguise = { ...pick(other) };
+      }
     }
     p.hand.push(c);
   }
@@ -439,10 +449,15 @@
     // Every attack stops on the defender's screen, even when they have
     // nothing to block with: they block or click "Accept" to take the hit.
     // Holding a Null Ward (neutralize) means any armor might become usable once it strips the element.
-    const canArmor = (c) => c.type === "armor" && (!opts.magic || c.magic);
+    const canArmor = (c) => blocks(c) && (!opts.magic || c.magic);
     const holdsNull = element !== "none" && def.hand.some((c) => canArmor(c) && c.neutralize);
+    // Deflecting weapons (Ricochet Sword) can bounce back a weapon attack of their element.
+    const deflects = (c) => (c.reflectVs === "miracle" && opts.magic)          // Moonlight Axe: miracles go back
+      || (c.type === "weapon" && c.reflectVs != null && c.reflectVs !== "miracle" && opts.weapon && !opts.magic && element === c.reflectVs)
+      || (c.bounceVs === "miracle" && opts.magic) // Sky Harpoon: knock a miracle off at a random player
+      || (c.blockVs === "miracle" && opts.magic);  // Angel Knife: stop a miracle completely
     const usable = opts.pierce ? [] : def.hand.filter((c) =>
-      canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element)));
+      deflects(c) || (canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element))));
     // Defensive miracles (from hand or learned) that apply to this attack.
     const guardsAvail = hasStatusFlag(def, "blocksSpells") ? []
       : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts));
@@ -459,7 +474,10 @@
       log(`⚪ ${nm(def)} strips the attack's element!`);
       element = "none"; // now any armor blocks it, and a Dark hit loses its instant kill
     }
-    chosen = validArmor(pickedArmorCards, element);
+    // Reflecting / bouncing cards don't need to match the element, so they skip the stacking check.
+    const turners = pickedArmorCards.filter(turnsAttack);
+    const bouncer = turners.find((c) => c.bounceVs);
+    chosen = [...validArmor(pickedArmorCards.filter((c) => !turnsAttack(c)), element), ...turners];
     const guards = []; let mpLeft = def.mp;
     for (const u of picked) {
       const g = guardsAvail.find((c) => c.uid === u);
@@ -467,13 +485,14 @@
     }
     let block = 0;
     for (const a of chosen) { block += armorValue(a); removeCard(def, a); }
+    if (chosen.some((a) => a.blockVs === "miracle") && opts.magic) block = Math.max(block, power); // fully blocked
     for (const g of guards) {
       def.mp -= g.mpCost || 0;
       block += g.guard.defense || 0;
       if (inHand(def, g.uid)) removeCard(def, g);
       learn(def, g);
     }
-    const reflects = !opts.reflected && att.alive && (chosen.some((a) => a.reflect) || guards.some((g) => g.guard.reflect));
+    const reflects = !opts.reflected && att.alive && (chosen.some((a) => a.reflect || a.reflectVs != null) || guards.some((g) => g.guard.reflect));
     const shown = [...chosen, ...guards];
 
     // 1. Reveal the defender's cards on the battlefield, one after another.
@@ -489,6 +508,16 @@
     if (shown.length) {
       fx("block", { target: def.id, amount: block });
       log(`${nm(def)} blocks ${block} with ${shown.map((a) => esc(cardName(a))).join(", ")}.`);
+    }
+    if (!reflects && bouncer) {
+      // Bounce: the miracle flies off at a random player. Could be anyone, even you or your allies.
+      const to = pick(state.players.filter((x) => x.alive));
+      fx("reflect", { from: def.id, to: to.id });
+      log(`🎯 ${nm(def)} bounces the miracle away... it flies at ${to === def ? "themselves" : nm(to)}!`);
+      await sleep(500);
+      const dealt = await attack(att, to, power, element, { ...opts, cards: atkCards, bounced: true });
+      lastHit = { victim: to, source: att, dealt, reflected: true }; // the rest of the miracle follows it
+      return 0;
     }
     if (reflects) {
       fx("reflect", { from: def.id, to: att.id });
@@ -568,7 +597,7 @@
     if (p.gold < price || p.hand.length >= C.maxHand || !inHand(t, c.uid)) return log(`🛍️ ${nm(p)} can't afford it. The purchase fails.`);
     p.gold -= price;
     t.gold = Math.min(statCap("gold"), t.gold + price);
-    removeCard(t, c); delete c.disguise; p.hand.push(c); // you saw what you bought
+    removeCard(t, c); delete c.disguise; delete c.dreamt; p.hand.push(c); // you saw what you bought
     give(t, 1); // they draw a replacement
     log(`🛍️ ${nm(p)} buys ${esc(cardName(c))} from ${nm(t)} for ${price} gold.`);
     sync();
@@ -703,8 +732,13 @@
 
   async function useCard(p, card, targets, extras = [], opts = {}) {
     const all = [card, ...extras];
+    let staffUsed = 0;
     if (!opts.free) { // free = used by a guardian: no MP, nothing learned or drawn
-      p.mp -= mpCost(all);
+      const staff = isMiracle(card) && p.mp < mpCost(all) && p.hand.find((c) => c.freeCast);
+      if (staff) {
+        removeCard(p, staff); staffUsed = 1;
+        log(`🪄 ${nm(p)} channels ${esc(cardName(staff))}: the miracle costs no MP!`);
+      } else p.mp -= mpCost(all);
       for (const x of all) { if (inHand(p, x.uid)) removeCard(p, x); learn(p, x); } // cast miracles are learned
     }
     log(`${nm(p)} uses <b>${TYPE_ICON[card.type]} ${esc(cardName(card))}</b>${extras.length ? " + " + extras.map((x) => esc(cardName(x))).join(" + ") : ""}.`);
@@ -729,6 +763,8 @@
         if (card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
         await attack(p, t, power, element, { pierce, weapon: true });
         const hit = lastHit, h = card.onHit; // after a reflection, the victim is the attacker
+        // Life-stealing weapon: the attacker heals by the damage it dealt (not when it bounced back).
+        if (all.some((c) => c.lifesteal) && hit && !hit.reflected && hit.dealt > 0 && p.alive) heal(p, hit.dealt);
         if (h && hit && hit.dealt > 0 && hit.victim.alive && (hasStatusFlag(hit.victim, "sureHit") || Math.random() < (h.chance ?? 1)))
           addStatus(hit.victim, h.status, h.turns);
         else if (h && hit && hit.dealt === 0 && hit.victim.alive) {
@@ -758,7 +794,7 @@
       }
     }
     state.playing = null;
-    if (!opts.free) replaceUsed(p, 1 + extras.length);
+    if (!opts.free) replaceUsed(p, 1 + extras.length + staffUsed);
     sync();
     await flushDemons();
   }
@@ -927,7 +963,10 @@
   function aiDecide(p, req) {
     if (req.kind === "turn") return aiTurnAction(p);
     if (req.kind === "defend") {
-      let usable = p.hand.filter((c) => req.usable.includes(c.uid) && c.type === "armor");
+      // A deflecting weapon offered against this attack: bounce anything that hurts.
+      const rico = p.hand.find((c) => req.usable.includes(c.uid) && turnsAttack(c));
+      if (rico && req.power >= 4 && !req.reflected) return { armor: [rico.uid] };
+      let usable = p.hand.filter((c) => req.usable.includes(c.uid) && blocks(c));
       // Null Ward: use it when the element would otherwise get through (or it's a Dark hit).
       const nul = usable.find((c) => c.neutralize);
       if (nul && req.element !== "none") {
@@ -1467,6 +1506,9 @@
       else if (isGuard(card)) {
         if (mpCost([...pickedGuards(), card]) > (self?.mp ?? 0)) return flash(); // not enough MP
         ch.add(card.uid);
+      } else if (turnsAttack(card)) {
+        if (pickedTurners().length) return flash(); // one reflect / bounce is enough
+        ch.add(card.uid);
       } else if (canStack([...pickedArmor(), card], card.neutralize ? "none" : defElement())) ch.add(card.uid);
       else {
         // Armor that only works once the element is stripped: pick a held Null Ward with it.
@@ -1527,22 +1569,27 @@
     const mine = [...(me()?.hand || []), ...(me()?.miracles || [])];
     return [...ui.defend.chosen].map((u) => mine.find((c) => c.uid === u)).filter(Boolean);
   }
-  const pickedArmor = () => pickedCards().filter((c) => c.type === "armor");
+  const pickedArmor = () => pickedCards().filter((c) => blocks(c) && !turnsAttack(c));
+  const pickedTurners = () => pickedCards().filter(turnsAttack);
   // The attack's element as you'll face it (none, once you've picked a Null Ward).
   const defElement = () => (pickedArmor().some((c) => c.neutralize) ? "none" : ui.defend.req.element);
   const pickedGuards = () => pickedCards().filter(isGuard);
   // An unpicked Null Ward in your hand that would let `card` join your defense, if any.
   function nullHelper(card) {
-    if (ui.defend.req.oneDefense || card.type !== "armor" || card.neutralize) return null;
+    if (ui.defend.req.oneDefense || !blocks(card) || card.neutralize) return null;
     const nul = (me()?.hand || []).find((c) => c.neutralize && ui.defend.req.usable.includes(c.uid) && !ui.defend.chosen.has(c.uid));
     return nul && canStack([...pickedArmor(), nul, card], "none") ? nul : null;
   }
   function defendSummary() {
     const { req } = ui.defend;
     const guards = pickedGuards();
-    const cards = [...validArmor(pickedArmor(), defElement()), ...guards];
-    if ((cards.some((c) => c.reflect) || guards.some((g) => g.guard.reflect)) && !req.reflected) return { cards, html: "💠 REFLECT!" };
-    const b = cards.reduce((s, c) => s + (c.type === "armor" ? armorValue(c) : c.guard.defense || 0), 0);
+    const turners = pickedTurners();
+    const cards = [...validArmor(pickedArmor(), defElement()), ...turners, ...guards];
+    if (turners.some((c) => c.blockVs) && !turners.some((c) => c.reflectVs != null || c.bounceVs)) return { cards, html: "🛡 BLOCKS THE MIRACLE!" };
+    if (turners.some((c) => c.bounceVs) && !cards.some((c) => c.reflect || c.reflectVs != null) && !guards.some((g) => g.guard.reflect))
+      return { cards, html: "🎯 BOUNCE! (random player)" };
+    if ((cards.some((c) => c.reflect || c.reflectVs != null) || guards.some((g) => g.guard.reflect)) && !req.reflected) return { cards, html: "💠 REFLECT!" };
+    const b = cards.reduce((s, c) => s + (blocks(c) ? armorValue(c) : c.guard.defense || 0), 0);
     const take = Math.max(0, req.power - b);
     const darkKill = defElement() === "dark" && (take > 0 || cards.some((c) => c.element === "dark"));
     if (darkKill) return { cards, html: cards.length ? `🛡 ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
@@ -1573,6 +1620,35 @@
   // Cards already shown in your hand, mapped to when their draw animation
   // started, so new draws can be spotted and re-renders don't cut it short.
   const seenHand = new Map();
+  // Dream: a card you were given while dreaming shows in an orange haze, as what it *looks* like.
+  const dreamingNow = () => { const s = me(); return !!(s && hasStatusFlag(s, "dream")); };
+  function dreamView(c) {
+    if (!c?.dreamt || !dreamingNow() || dreamRevealed.has(c.uid)) return c;
+    return c.disguise ? { ...c.disguise, uid: c.uid, _haze: true } : { ...c, _haze: true };
+  }
+  const dreamRevealed = new Set(); // played dream cards already unmasked on the battlefield
+  // Your own dream cards on the battlefield: shown hazy as they looked, then the haze lifts.
+  // If it was a disguise, it turns into the real card with an eerie sigh.
+  function dreamReveal(row, cards, delay) {
+    if (!dreamingNow()) return;
+    const els = [...row.querySelectorAll(":scope > .card")];
+    cards.forEach((c, i) => {
+      if (!c?.dreamt || dreamRevealed.has(c.uid) || !els[i]) return;
+      dreamRevealed.add(c.uid);
+      const shown = c.disguise ? { ...c.disguise, uid: c.uid, _haze: true } : { ...c, _haze: true };
+      const fake = cardEl(shown, true);
+      els[i].replaceWith(fake);
+      setTimeout(() => {
+        if (!fake.isConnected) return;
+        if (c.disguise) {
+          const real = cardEl(c, true);
+          real.classList.add("dream-unmask");
+          fake.replaceWith(real);
+          try { window.SFX?.sighSound(); } catch (e) { /* ignore */ }
+        } else fake.classList.add("dream-clear");
+      }, delay);
+    });
+  }
   const DRAW_MS = 600;
   let turnKey = null; // whose turn the battlefield is showing
 
@@ -1738,7 +1814,7 @@
   }
   // The one line shown under a card's picture in your hand.
   function compactStat(c) {
-    if (c.type === "weapon") return (c.addon ? `+${c.power} ATK` : `ATK ${c.power}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
+    if (c.type === "weapon") return (c.addon ? `+${c.power} ATK` : `ATK ${c.power}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "") + (c.defense ? ` · DEF ${c.defense}` : "");
     if (c.type === "armor") return `DEF ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") return (c.boost ? `+${c.boost} ATK · ` : "") + `${c.mpCost || 0} MP` + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
     return cardName(c); // items: their name
@@ -1747,7 +1823,7 @@
   function fullTip(c) {
     const ce = cardElement(c);
     const typeLabel = isMiracle(c) ? "Miracle" : c.type[0].toUpperCase() + c.type.slice(1);
-    const stat = c.type === "weapon" ? `${c.addon ? "+" : ""}${c.power} ATK${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit)` : ""}`
+    const stat = c.type === "weapon" ? `${c.addon ? "+" : ""}${c.power} ATK${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit)` : ""}${c.defense ? `, also blocks ${c.defense}` : ""}`
       : c.type === "armor" ? `${c.defense} DEF${c.magic ? " (also blocks miracles)" : ""}`
       : c.type === "spell" ? `${c.mpCost || 0} MP${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit each enemy)` : ""}` : "";
     const plain = (h) => String(h).replace(/<[^>]*>/g, "");
@@ -1761,16 +1837,16 @@
     const ce = cardElement(c);
     if (compact) {
       // Clean hand card: just the picture and one stat line; hover for the rest.
-      const d = el("div", `card compact type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
+      const d = el("div", `card compact type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}${c._haze ? " dream-haze" : ""}`);
       d.innerHTML = `
         <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
         <div class="cstat">${esc(compactStat(c))}</div>`;
       return d;
     }
-    const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}`);
+    const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}${c._haze ? " dream-haze" : ""}`);
     const elHtml = ce !== "none" ? elChip(ce) : ""; // no element = colourless, no badge
     let stat = "";
-    if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
+    if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}${c.defense ? ` 🛡 ${c.defense}` : ""}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
@@ -1894,7 +1970,9 @@
       const shownDef = lastPlay?.shownDef || {};
       const fresh = t.id !== net.myId && !shownDef[t.id];
       shownDef[t.id] = true;
-      slot.append(cardRow(d.cards, fresh, step, fresh));
+      const row = cardRow(d.cards, fresh, step, fresh);
+      if (t.id === net.myId) dreamReveal(row, d.cards, 700);
+      slot.append(row);
       const total = el("div", "stage-total block-total" + (fresh ? " reveal-late" : ""), d.reflected ? "💠 REFLECTED!" : `🛡 BLOCKS ${d.amount}`);
       if (fresh) total.style.animationDelay = `${d.cards.length * step + 0.15}s`;
       slot.append(total);
@@ -1945,7 +2023,7 @@
       lBuild = () => {
         if (!req.usable.length) { L.append(el("div", "stage-total accept-total", "ACCEPT")); return; } // nothing to block with
         L.append(el("div", "stage-label", "Your defense"));
-        if (sum.cards.length) L.append(cardRow(sum.cards, false));
+        if (sum.cards.length) L.append(cardRow(sum.cards.map(dreamView), false));
         else L.append(el("div", "stage-empty", "pick armor from your hand"));
         L.append(el("div", "stage-total block-total", sum.html));
       };
@@ -1995,7 +2073,9 @@
         const fresh = lastPlay.player !== net.myId && !lastPlay.shown;
         lastPlay.shown = true;
         const step = (C.revealStep ?? 380) / 1000, cards = lastPlay.cards || [];
-        A.append(cardRow(cards, fresh, step, fresh));
+        const row = cardRow(cards, fresh, step, fresh);
+        if (lastPlay.player === net.myId) dreamReveal(row, cards, 900);
+        A.append(row);
         if (lastPlay.power != null && cards.length > 1) {
           const total = el("div", "stage-total" + (fresh ? " reveal-late" : ""), `TOTAL ⚔ ${lastPlay.power} ${lastPlay.element && lastPlay.element !== "none" ? elChip(lastPlay.element) : ""}`);
           if (fresh) total.style.animationDelay = `${cards.length * step + 0.15}s`;
@@ -2087,6 +2167,7 @@
         if (!ui.defend.req.usable.includes(c.uid)) return false;
         if (ui.defend.chosen.has(c.uid)) return true;
         if (ui.defend.req.oneDefense && ui.defend.chosen.size >= 1) return false; // Flash
+        if (turnsAttack(c)) return !pickedTurners().length;
         return isGuard(c) ? mpCost([...pickedGuards(), c]) <= (self?.mp ?? 0)
           : canStack([...pickedArmor(), c], c.neutralize ? "none" : defElement()) || !!nullHelper(c);
       }
@@ -2106,7 +2187,7 @@
     let newCount = 0;
     // Dream: some of your cards look like other cards (they still work as themselves).
     const dreaming = self && hasStatusFlag(self, "dream");
-    const handShown = (self?.hand || []).map((c) => (dreaming && c.disguise ? { ...c.disguise, uid: c.uid } : c));
+    const handShown = (self?.hand || []).map(dreamView);
     // Pray: always the first slot; only usable on your turn when you can't attack.
     if (self && self.alive) {
       const canPray = active && ui.mode === "pick" && !hasAttackOption(self, view.players);

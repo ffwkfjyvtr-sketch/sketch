@@ -243,5 +243,37 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hookSlider);
   else hookSlider();
 
-  window.SFX = { cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, setVolume };
+  // Eerie sigh: a high, breathy, ghostly voice sliding down and fading away (a Dream disguise falls).
+  function sighSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, len = 1.6;
+    const out = a.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(0.32, t + 0.25);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    out.connect(master);
+    // two slightly detuned voices sliding down, with a slow wobble
+    for (const det of [0, 7]) {
+      const o = a.createOscillator(); o.type = "triangle";
+      o.frequency.setValueAtTime(1500 + det, t);
+      o.frequency.exponentialRampToValueAtTime(980 + det, t + 0.35);
+      o.frequency.exponentialRampToValueAtTime(620 + det, t + len);
+      const vib = a.createOscillator(), vg = a.createGain(); vib.frequency.value = 5.5; vg.gain.value = 14;
+      vib.connect(vg).connect(o.frequency);
+      const g = a.createGain(); g.gain.value = 0.5;
+      o.connect(g).connect(out);
+      o.start(t); o.stop(t + len + 0.05); vib.start(t); vib.stop(t + len + 0.05);
+    }
+    // breath: airy noise through a band that follows the voice down
+    const src = a.createBufferSource(); src.buffer = noise; src.loop = true;
+    const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 3;
+    bp.frequency.setValueAtTime(3200, t);
+    bp.frequency.exponentialRampToValueAtTime(1300, t + len);
+    const ng = a.createGain(); ng.gain.value = 0.35;
+    src.connect(bp).connect(ng).connect(out);
+    src.start(t); src.stop(t + len + 0.05);
+  }
+
+  window.SFX = { cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, setVolume };
 })();
