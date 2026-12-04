@@ -618,6 +618,35 @@ table.form td { padding: 4px 6px; }
 .hand.miracles .stage-empty { padding: 4px 0; }
 .exchange-row { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; }
 
+/* ---------- Exchange picker: card on the left, HP / MP / $ bar with step buttons ---------- */
+.xchg { display: flex; align-items: center; gap: 18px; padding: 4px 16px; }
+.xchg > .card { flex: 0 0 auto; }
+.xchg-grid { display: grid; grid-template-columns: repeat(3, 92px); gap: 6px 0; align-items: center; }
+.xchg-step {
+  justify-self: center; width: 76px; padding: 3px 0;
+  font-family: var(--head); font-size: 18px; font-weight: bold; color: #fffbe0;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, .25); cursor: pointer;
+  background: linear-gradient(#e6c94f, #c9a628); border: 2px solid #a8861a; box-shadow: var(--hi), var(--drop);
+}
+.xchg-step:hover:not(:disabled) { background: linear-gradient(#f2d965, #d6b334); }
+.xchg-step:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: var(--hi); }
+.xchg-step:disabled { opacity: .35; cursor: default; }
+.xchg-stat {
+  display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 4px 0;
+  background: #fbfdf9; border-top: 2px solid var(--edge); border-bottom: 2px solid var(--edge);
+}
+.xchg-stat.xchg-hp { border-left: 2px solid var(--edge); border-radius: 20px 0 0 20px; }
+.xchg-stat.xchg-gold { border-right: 2px solid var(--edge); border-radius: 0 20px 20px 0; }
+.xchg-label { font-family: var(--head); font-size: 15px; font-weight: bold; color: var(--muted); }
+.xchg-val { font-family: var(--head); font-size: 26px; font-weight: bold; color: var(--text); min-width: 2ch; text-align: left; font-variant-numeric: tabular-nums; }
+.xchg-val.up { color: var(--green-500); }
+.xchg-val.down { color: var(--danger); }
+@media (max-width: 560px) {
+  .xchg { flex-direction: column; }
+  .xchg-grid { grid-template-columns: repeat(3, 80px); }
+  .xchg-step { width: 64px; font-size: 15px; }
+}
+
 .guardian-row { font-weight: bold; color: var(--green-700); border-top: 1px dotted var(--line); margin-top: 2px; padding-top: 2px; }
 
 /* ---------- hover tooltip ---------- */

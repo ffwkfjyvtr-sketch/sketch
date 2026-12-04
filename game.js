@@ -661,18 +661,26 @@
   const STAT = { hp: "HP", mp: "MP", gold: "gold" };
   const statCap = (k) => ({ hp: C.maxHP, mp: C.maxMP, gold: C.maxGold ?? 99 })[k];
 
-  // Exchange: move points between HP, MP and gold at 1:1:1 (no stat above its cap).
+  // Exchange: redistribute points between HP, MP and gold at 1:1:1. The answer is the new
+  // { hp, mp, gold }: same total, each within 0..its cap, HP at least 1.
+  // The stats then change one after another (HP, MP, gold), each with the exchange sound.
   async function exchange(p) {
     const ans = await ask(p, { kind: "exchange", hp: p.hp, mp: p.mp, gold: p.gold, caps: { hp: statCap("hp"), mp: statCap("mp"), gold: statCap("gold") } });
-    const from = ans?.from, to = ans?.to;
-    let n = Math.floor(Number(ans?.amount) || 0);
-    if (!STAT[from] || !STAT[to] || from === to) n = 0;
-    else n = Math.min(n, from === "hp" ? p.hp - 1 : p[from], statCap(to) - p[to]); // keep at least 1 HP
-    if (n <= 0) { sound("no_effect"); return log(`${nm(p)} exchanges nothing.`); }
-    p[from] -= n; p[to] += n;
-    sound("exchange");
-    log(`⚖️ ${nm(p)} exchanges ${n} ${STAT[from]} into ${n} ${STAT[to]}.`);
-    sync();
+    const want = {};
+    for (const k of ["hp", "mp", "gold"]) want[k] = Math.floor(Number(ans?.[k]));
+    const ok = ["hp", "mp", "gold"].every((k) => Number.isFinite(want[k]) && want[k] >= (k === "hp" ? 1 : 0) && want[k] <= statCap(k))
+      && want.hp + want.mp + want.gold === p.hp + p.mp + p.gold;
+    const changed = ok ? ["hp", "mp", "gold"].filter((k) => want[k] !== p[k]) : [];
+    if (!changed.length) { sound("no_effect"); return log(`${nm(p)} exchanges nothing.`); }
+    const was = { hp: p.hp, mp: p.mp, gold: p.gold };
+    for (const k of changed) {
+      const d = want[k] - p[k];
+      p[k] = want[k];
+      fx("stat", { target: p.id, text: `${d > 0 ? "+" : ""}${d} ${STAT[k]}`, cls: d > 0 ? "heal" : "dmg", sound: "exchange" });
+      sync();
+      await sleep(C.exchangeStepTime ?? 400);
+    }
+    log(`⚖️ ${nm(p)} exchanges: ${changed.map((k) => `${STAT[k]} ${was[k]} → ${p[k]}`).join(", ")}.`);
   }
 
   // Sell: the enemy must take one of your cards and pay its price:
@@ -1182,10 +1190,15 @@
       return { armor: picked };
     }
     if (req.kind === "exchange") {
-      if (p.hp < 15 && p.mp > 6) return { from: "mp", to: "hp", amount: p.mp - 3 };
-      if (p.hp < 15 && p.gold > 5) return { from: "gold", to: "hp", amount: p.gold };
-      if (p.mp < 5 && p.hp > 30) return { from: "hp", to: "mp", amount: 8 };
-      return { from: "gold", to: "mp", amount: Math.min(p.gold, 6) };
+      // Pick a move, then turn it into the new { hp, mp, gold } (kept within the caps, HP at least 1).
+      const [from, to, amount] = p.hp < 15 && p.mp > 6 ? ["mp", "hp", p.mp - 3]
+        : p.hp < 15 && p.gold > 5 ? ["gold", "hp", p.gold]
+        : p.mp < 5 && p.hp > 30 ? ["hp", "mp", 8]
+        : ["gold", "mp", Math.min(p.gold, 6)];
+      const n = Math.max(0, Math.min(amount, from === "hp" ? p.hp - 1 : p[from], req.caps[to] - p[to]));
+      const out = { hp: p.hp, mp: p.mp, gold: p.gold };
+      out[from] -= n; out[to] += n;
+      return out;
     }
     if (req.kind === "pickCard") { // sell the priciest card
       const cards = p.hand.filter((c) => req.cards.includes(c.uid)).sort((a, b) => priceOf(b) - priceOf(a));
@@ -1644,7 +1657,7 @@
     stopTurnTimer();
     const ans = req.kind === "turn" ? { type: "timeout" }
       : req.kind === "defend" ? { armor: [] }
-      : req.kind === "exchange" ? { from: "hp", to: "mp", amount: 0 }
+      : req.kind === "exchange" ? { hp: req.hp, mp: req.mp, gold: req.gold }
       : req.kind === "pickCard" ? { card: req.cards?.[0] }
       : req.kind === "buyOffer" ? { buy: false }
       : {};
@@ -1698,27 +1711,56 @@
     return row;
   }
 
-  // Exchange: pick a stat to take from, one to put into, and how much.
+  // Exchange: the card on the left; HP, MP and $ in one bar, with +10/+1 above and -1/-10 below MP and $.
+  // HP takes up the difference (1 HP = 1 MP = $1), so the total never changes and HP stays at least 1.
   function showExchangeModal(req) {
     const box = openModal("Exchange");
-    const names = { hp: "❤️ HP", mp: "🔷 MP", gold: "💰 Gold" };
-    const sel = (v) => { const s = el("select"); for (const k of ["hp", "mp", "gold"]) s.append(new Option(names[k], k, false, k === v)); return s; };
-    const from = sel("hp"), to = sel("mp");
-    const amt = el("input"); amt.type = "number"; amt.min = "1"; amt.value = "1"; amt.style.width = "70px";
-    const info = el("div", "modal-sub");
-    const max = () => (from.value === to.value ? 0 : Math.max(0, Math.min(from.value === "hp" ? req.hp - 1 : req[from.value], req.caps[to.value] - req[to.value])));
-    const upd = () => {
-      const m = max(); amt.max = String(m);
-      if (+amt.value > m) amt.value = String(m);
-      const n = Math.max(0, Math.floor(+amt.value || 0));
-      info.innerHTML = `Now: HP ${req.hp} · MP ${req.mp} · Gold ${req.gold}<br>Move up to <b>${m}</b> (1 HP = 1 MP = 1 gold)` +
-        (n > 0 && from.value !== to.value ? `<br>After: ${names[from.value]} ${req[from.value] - n} · ${names[to.value]} ${req[to.value] + n}` : "");
+    const total = req.hp + req.mp + req.gold;
+    const v = { mp: req.mp, gold: req.gold };
+    const hpOf = () => total - v.mp - v.gold;
+    // The value stat k can be moved to, keeping the others fixed and HP between 1 and its cap.
+    const clampFor = (k, want) => {
+      const other = k === "mp" ? v.gold : v.mp;
+      const lo = Math.max(0, total - other - req.caps.hp), hi = Math.min(req.caps[k], total - other - 1);
+      return Math.max(lo, Math.min(hi, want));
     };
-    from.onchange = to.onchange = amt.oninput = upd;
-    const row = el("div", "exchange-row"); row.append(from, el("span", "", "➜"), to, amt);
-    const btn = el("button", "btn big", "Exchange");
-    btn.onclick = () => ui.done({ from: from.value, to: to.value, amount: Math.floor(+amt.value || 0) });
-    box.append(el("div", "modal-title", "⚖️ Exchange"), row, info, btn);
+    const grid = el("div", "xchg-grid");
+    const cells = {}, btns = [];
+    const stepBtn = (k, d) => {
+      const b = el("button", "xchg-step", (d > 0 ? "+" : "−") + Math.abs(d));
+      b.type = "button";
+      b.onclick = () => { v[k] = clampFor(k, v[k] + d); upd(); };
+      btns.push({ b, k, d });
+      return b;
+    };
+    // rows: +10, +1, the bar, -1, -10; columns: HP (no buttons), MP, $
+    for (const d of [10, 1]) grid.append(el("div"), stepBtn("mp", d), stepBtn("gold", d));
+    for (const [k, label] of [["hp", "HP"], ["mp", "MP"], ["gold", "$"]]) {
+      const c = el("div", `xchg-stat xchg-${k}`, `<span class="xchg-label">${label}</span><span class="xchg-val"></span>`);
+      cells[k] = c.querySelector(".xchg-val");
+      grid.append(c);
+    }
+    for (const d of [-1, -10]) grid.append(el("div"), stepBtn("mp", d), stepBtn("gold", d));
+
+    const card = CARDS.find((c) => c.id === "exchange");
+    const body = el("div", "xchg");
+    if (card) body.append(cardEl({ ...card, uid: -1 }, false));
+    body.append(grid);
+    const ok = el("button", "btn big", "Exchange");
+    ok.onclick = () => ui.done({ hp: hpOf(), mp: v.mp, gold: v.gold });
+    const reset = el("button", "btn", "Reset");
+    reset.onclick = () => { v.mp = req.mp; v.gold = req.gold; upd(); };
+    const row = el("div", "exchange-row"); row.append(ok, reset);
+    const upd = () => {
+      const now = { hp: hpOf(), mp: v.mp, gold: v.gold };
+      for (const k of ["hp", "mp", "gold"]) {
+        cells[k].textContent = now[k];
+        cells[k].className = "xchg-val" + (now[k] > req[k] ? " up" : now[k] < req[k] ? " down" : "");
+      }
+      for (const { b, k, d } of btns) b.disabled = clampFor(k, v[k] + d) === v[k];
+      ok.disabled = now.mp === req.mp && now.gold === req.gold;
+    };
+    box.append(el("div", "modal-sub", "1 HP = 1 MP = $1 · HP makes up the difference"), body, row);
     upd();
   }
 
@@ -2029,6 +2071,7 @@
       case "block": floatText(d.target, `🛡 ${d.amount}`, "block"); break;
       case "nodmg": sfx("full_block_sound"); setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
       case "status": floatText(d.target, d.icon, "status"); break;
+      case "stat": floatText(d.target, d.text, d.cls || "status"); break; // e.g. "+5 MP" during an Exchange
       case "ko": sfx("dying_sound"); setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
     }
   }
