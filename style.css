@@ -52,7 +52,7 @@ hr { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid #fff
   max-width: 1440px;
   min-width: 980px;
   margin: 0 auto;
-  background: var(--panel);
+  background: #cfe4c5; /* the green the battlefield used to have */
   border: 2px solid var(--frame);
   box-shadow: 4px 4px 0 rgba(0, 0, 0, .25);
 }
@@ -103,6 +103,27 @@ hr { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid #fff
 #navbar a:hover { background: var(--bar); color: #fff; }
 
 #content { padding: 10px; min-height: 420px; }
+
+/* ---------- in a match: game bar instead of banner + menu bar ---------- */
+body.in-game #banner, body.in-game #navbar { display: none; }
+#game-bar {
+  display: flex; align-items: center; gap: 2px;
+  margin: 0 8px 2px; padding: 4px 6px;
+  background: #24401f; border: 1px solid var(--frame);
+}
+#game-bar a {
+  font-family: var(--ui); font-size: 11px; font-weight: bold;
+  letter-spacing: 1px; text-transform: uppercase;
+  color: #cfe8c2; text-decoration: none; padding: 3px 10px;
+}
+#game-bar a:hover { background: var(--bar); color: #fff; }
+#leave-btn { margin-right: 8px; font-weight: bold; }
+#game-badge {
+  margin: 0 auto; color: var(--gold); font-weight: bold; font-size: 11px; letter-spacing: 1px;
+  background: #1a3016; border: 1px solid #3a5e33; padding: 2px 14px;
+}
+#game-bar .bar-links { display: flex; }
+.leave-btns { display: flex; gap: 10px; justify-content: center; }
 #footer {
   text-align: center; font-size: 11px; color: var(--muted);
   padding: 8px; border-top: 1px solid var(--edge); background: #e1ecdb;
@@ -185,13 +206,10 @@ table.form td { padding: 4px 6px; }
 /* ---------- players ---------- */
 .side-col { width: 172px; }
 .players-col { display: flex; flex-direction: column; gap: 14px; }
-.side-label {
-  text-align: center; font-weight: bold; font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
-  padding: 4px; margin-bottom: 8px; color: #fff; text-shadow: 1px 1px 0 rgba(0,0,0,.45);
-  border: 1px solid rgba(0, 0, 0, .45); box-shadow: inset 1px 1px 0 rgba(255,255,255,.3);
-}
-.side-label.ally { background: linear-gradient(#6aa85d, #3c7333); }
-.side-label.foe { background: linear-gradient(#d9594f, #9e2a22); }
+/* Your team has a green edge, enemies a red one (matches the battlefield halves). */
+.player.ally { border-left: 4px solid #3c7333; }
+.player.foe { border-left: 4px solid #c43c32; }
+.player.ally + .player.foe { margin-top: 10px; }
 .player {
   position: relative;
   background: #fff; border: 1px solid var(--edge); box-shadow: var(--drop);
@@ -234,9 +252,8 @@ table.form td { padding: 4px 6px; }
 
 /* ---------- battlefield / stage ---------- */
 #stage-body {
-  height: 290px;
-  background-color: #cfe4c5;
-  background-image: repeating-linear-gradient(45deg, transparent 0 8px, rgba(0, 0, 0, .03) 8px 16px);
+  height: 380px;
+  background-color: var(--panel); /* light, plain (no stripes) */
   box-shadow: inset 0 0 18px rgba(0, 0, 0, .12);
   display: flex; align-items: stretch; gap: 0; padding: 0;
   color: var(--text);
@@ -274,6 +291,43 @@ table.form td { padding: 4px 6px; }
 .stage-label { font-weight: bold; font-size: 13px; text-align: center; }
 .stage-label .arrow { color: var(--danger); }
 .stage-cards { display: flex; gap: 6px; align-items: center; }
+/* Cards on the battlefield: one wide tile each, all the same size, stacked top to bottom
+   (a weapon and its +ATK cards are joined by a "+"). Long effect text is shrunk or cut
+   with "…" by game.js; hover a card to read all of it in the details panel. */
+.stage-cards { flex-direction: column; gap: 2px; }
+.stage-cards .plus { font-size: 16px; line-height: 14px; }
+.card.scard {
+  flex: 0 0 auto; width: 270px; height: 86px; min-height: 0; overflow: hidden;
+  flex-direction: row; align-items: stretch; border-width: 3px; cursor: default;
+}
+.card.scard:hover { transform: none; box-shadow: var(--drop); }
+.scard .sart {
+  position: relative; flex: 0 0 80px; height: 80px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-size: 34px;
+  background: radial-gradient(circle, #fff 0%, #e2e2d8 100%);
+}
+.scard .sart .painting { width: 100%; height: 100%; display: block; }
+.scard .sart .el-badge {
+  position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; font-size: 11px; line-height: 16px;
+  text-align: center; background: rgba(255, 255, 255, .85); border: 1px solid rgba(0, 0, 0, .3);
+}
+.scard .sbody { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 3px 4px 3px 5px; }
+.scard .sname {
+  flex: 0 0 auto; font-family: Georgia, "Times New Roman", serif; font-weight: bold; font-size: 13px; line-height: 16px;
+  background: #fff; border: 1px solid rgba(0, 0, 0, .2); padding: 1px 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.scard .smain { flex: 0 0 auto; font-weight: bold; font-size: 16px; line-height: 20px; padding: 1px 34px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scard .sdesc {
+  flex: 1 1 0; min-height: 0; overflow: hidden; font-size: 10px; line-height: 1.2; padding: 0 34px 0 4px; color: #222;
+  -webkit-box-orient: vertical; /* game.js shrinks long text and cuts it off with "…" if needed */
+}
+.scard .sprice {
+  position: absolute; right: 4px; bottom: 4px; width: 30px; height: 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #fff6b8, var(--gold) 60%, #d9b52e);
+  border: 1px solid #8a6d10; color: #3a2c00; font-weight: bold; font-size: 11px; box-shadow: var(--drop);
+}
 .plus { font-size: 26px; font-weight: bold; color: var(--green-700); }
 .stage-total { background: #1c2b19; color: var(--gold); font-weight: bold; padding: 3px 12px; border: 1px solid var(--frame); font-size: 14px; }
 .stage-empty { color: var(--muted); font-style: italic; }
@@ -561,25 +615,6 @@ table.form td { padding: 4px 6px; }
 .hand.miracles .stage-empty { padding: 4px 0; }
 .exchange-row { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; }
 
-/* ---------- the Pray card (first slot of your hand): plain and low-key ---------- */
-.card.pray-card {
-  border: 2px dashed #a9a9a3; background: transparent; box-shadow: none;
-  align-items: center; justify-content: center;
-}
-.card.pray-card .pray-label { font-size: 13px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #77776f; }
-.card.pray-card:hover:not(.disabled) { border-color: #77776f; background: rgba(255, 255, 255, .5); box-shadow: none; }
-.card.pray-card.disabled { opacity: .35; filter: none; }
-.card.pray-card.on { border-style: solid; border-color: #4a4a44; background: rgba(255, 255, 255, .6); }
-.card.pray-card.on .pray-label { color: #2a2a26; }
-/* Discard / Sacrifice slot: dark grey, at the end of your hand */
-.card.pray-card.discard-card { border: 2px solid #3d3d39; background: #55554f; }
-.card.pray-card.discard-card .pray-label { color: #d8d8d0; }
-.card.pray-card.discard-card:hover:not(.disabled) { background: #46463f; border-color: #2a2a26; }
-.card.pray-card.discard-card.on { background: #33332e; border-color: #1c1c19; }
-.card.pray-card.discard-card.on .pray-label { color: #fff; }
-.miracle-row { display: flex; flex-wrap: wrap; gap: 2px; border-top: 1px dotted var(--line); margin-top: 2px; padding-top: 3px !important; }
-.mchip { font-size: 10px; line-height: 13px; padding: 0 4px; background: linear-gradient(#f3ecff, #ddd0f5); border: 1px solid #8a76b3; color: #3d2a66; cursor: default; white-space: nowrap; }
-.mchip:hover { background: #fff; border-color: #3d2a66; }
 .guardian-row { font-weight: bold; color: var(--green-700); border-top: 1px dotted var(--line); margin-top: 2px; padding-top: 2px; }
 
 /* ---------- hover tooltip ---------- */
@@ -629,7 +664,6 @@ body.apocalypse #room-badge { color: #ffd2c4; }
 .card.compact.disabled { opacity: .55; filter: grayscale(.2); }
 .card.compact .cart { height: 96px; margin: 3px 3px 0; }
 .card.compact .cstat { font-size: 12px; padding: 4px 3px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hand .card.pray-card { min-height: 0; }
 
 /* ---------- the Apocalypse begins: red flash + jump-scare devil ---------- */
 body { transition: background-color 1.5s ease; }
@@ -648,16 +682,85 @@ body { transition: background-color 1.5s ease; }
   100% { transform: scale(1.7); opacity: 0; }
 }
 
-/* ---------- card detail panel (right of your hand) ---------- */
-#hand-wrap { display: flex; align-items: stretch; }
-#hand-wrap #hand { flex: 1; min-width: 0; }
-/* Fixed height, so the hand box doesn't grow or shrink as you hover over cards. */
+/* ---------- match layout ----------
+   [ turn info              ] [ players ]
+   [ battlefield            ] [ players ]
+   [ Pray ........ Discard  ] [ Miracles button / list ]
+   [ your hand (one row)    ] [ card details           ]
+   [ battle log                                        ] */
+#arena {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  grid-template-areas:
+    "hint  players"
+    "stage players"
+    "hand  side"
+    "log   log";
+  column-gap: 12px;
+  padding: 8px;
+}
+#arena #hint { grid-area: hint; align-self: start; justify-self: start; min-width: 220px; margin-bottom: 8px; }
+#arena #stage { grid-area: stage; margin-bottom: 12px; }
+#arena #players { grid-area: players; align-self: start; padding-top: 4px; }
+#hand-area { grid-area: hand; min-width: 0; }
+#side-panel { grid-area: side; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#log-box { grid-area: log; margin-top: 4px; }
+#log { height: 120px; }
+
+/* Pray (left) and Discard (right), just above the hand */
+#hand-actions { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin-bottom: 6px; }
+.act-btn {
+  font-family: var(--head); font-weight: bold; letter-spacing: 1px; text-transform: uppercase;
+  border: 1px solid var(--frame); box-shadow: var(--drop), var(--hi); cursor: pointer;
+}
+.act-btn.disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.pray-btn {
+  min-width: 260px; padding: 8px 24px; font-size: 18px; color: #fff; text-shadow: 1px 1px 0 rgba(0, 0, 0, .4);
+  background: linear-gradient(var(--bar-light), var(--bar) 50%, var(--bar-dark));
+}
+.pray-btn:hover:not(.disabled) { background: linear-gradient(#8bd17a, #57a849 50%, #418a36); }
+.discard-btn { padding: 6px 14px; font-size: 12px; color: #e8e8e0; background: #55554f; border-color: #2a2a26; }
+.discard-btn:hover:not(.disabled) { background: #46463f; }
+.discard-btn.on { background: #2a2a26; color: #fff; outline: 2px solid var(--gold); }
+
+/* The hand: one row of cards, scrolls sideways if there are too many */
+#hand.hand { flex-wrap: nowrap; overflow-x: auto; min-height: 0; padding-top: 14px; }
+#hand.hand .card { flex: 0 0 auto; }
+
+/* Right of the hand: Miracles button (opens the list) and the hovered card's details */
+#miracles-btn { width: 100%; padding: 8px 10px; font-size: 13px; font-weight: bold; text-align: left; }
+#miracles-btn #miracle-count { float: right; color: var(--muted); }
+#miracles-btn.on { background: #cfe0c6; box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .25); }
+#miracles-btn.ready { outline: 2px solid var(--gold); animation: softPulse 1.4s ease-in-out infinite; }
 #card-detail {
-  flex: 0 0 230px; height: 262px; box-sizing: border-box; overflow: hidden;
-  border-left: 1px solid var(--line); background: #f5f9f2;
+  margin: 0; min-height: 262px; box-sizing: border-box; overflow: hidden;
   padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
 #card-detail .detail-hint { margin: auto; color: var(--muted); font-style: italic; text-align: center; font-size: 12px; }
 #card-detail .detail-card { width: 150px; cursor: default; transform: none !important; }
 #card-detail .detail-card .cart { height: 104px; }
 #card-detail .detail-card::after { display: none; }
+
+/* Players: one wide row each (name on the left, HP / MP / gold on the right) */
+#arena .players-col { gap: 16px; }
+#arena .player { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; padding: 0; }
+#arena .player .ptitle { min-width: 0; align-items: center; font-size: 13px; padding: 6px 8px; }
+#arena .player .ptitle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#arena .player .pstats { padding: 4px 6px; font-size: 12px; }
+#arena .player .pstats span { padding: 1px 4px; white-space: nowrap; }
+#arena .player .prow { grid-column: 1 / -1; padding: 3px 6px; }
+
+/* Miracles view: learned miracles as picture icons where the stats were */
+#arena .player .pmir { display: flex; gap: 3px; align-items: center; padding: 3px 6px; max-width: 190px; flex-wrap: wrap; justify-content: flex-end; }
+.pmir-empty { font-size: 11px; font-style: italic; color: var(--muted); }
+.mini-mir {
+  width: 28px; height: 28px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  border: 2px solid #8a76b3; background: #f3ecff; box-shadow: var(--drop); cursor: default;
+}
+.mini-mir .painting { width: 100%; height: 100%; display: block; }
+.mini-mir .emoji-art { font-size: 16px; }
+.mini-mir.mine { cursor: pointer; }
+.mini-mir.mine:hover:not(.disabled) { transform: translateY(-2px); border-color: var(--gold); }
+.mini-mir.mine.disabled { opacity: .5; filter: grayscale(.5); cursor: not-allowed; }
+.mini-mir.selected, .mini-mir.combo { outline: 2px solid var(--gold); outline-offset: 1px; }
+body.apocalypse #game-bar { background: #6e1a14; }

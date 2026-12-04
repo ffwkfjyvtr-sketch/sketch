@@ -101,42 +101,35 @@
 
     <!-- ===== GAME ===== -->
     <section id="game-screen" class="screen hidden">
-      <table class="layout"><tr>
-        <td class="side-col">
-          <div class="side-label ally">★ Sketch ★</div>
-          <div id="players-left" class="players-col"></div>
-        </td>
-        <td class="main-col">
-          <div id="stage" class="box">
-            <div class="box-title"><span>:: Sketch ::</span><span style="margin-left:auto">:: Government ::</span></div>
-            <div id="stage-body" class="box-body"><div id="stage-left" class="stage-side"></div><div class="stage-vs">VS</div><div id="stage-right" class="stage-side"></div></div>
-          </div>
-          <div id="hint"></div>
+      <!-- Replaces the banner and menu bar during a match. -->
+      <div id="game-bar">
+        <button type="button" id="leave-btn" class="btn small">← Leave match</button>
+        <span id="game-badge"></span>
+        <span class="bar-links"><a href="#" id="bar-rules">How 2 Play</a><a href="#" id="bar-cards">Card List</a></span>
+      </div>
+      <!-- Match layout: battlefield + players on top, hand + card details below, log at the bottom. -->
+      <div id="arena">
+        <div id="hint"></div>
+        <div id="stage" class="box">
+          <div id="stage-body" class="box-body"><div id="stage-left" class="stage-side"></div><div class="stage-vs">VS</div><div id="stage-right" class="stage-side"></div></div>
+        </div>
+        <div id="players" class="players-col"></div>
+        <div id="hand-area">
+          <div id="hand-actions"><div id="pray-slot"></div><div id="discard-slot"></div></div>
           <div class="box">
             <div class="box-title">:: Your Hand :: <span id="controls"></span></div>
-            <div id="hand-wrap">
-              <div id="hand" class="box-body hand"></div>
-              <div id="card-detail"><div class="detail-hint">Hover a card to see its details.</div></div>
-            </div>
+            <div id="hand" class="box-body hand"></div>
           </div>
-          <div class="box">
-            <div class="box-title">:: Miracles :: <span id="miracle-count" class="small"></span></div>
-            <div id="miracles" class="box-body hand miracles"></div>
-          </div>
-        </td>
-        <td class="side-col">
-          <div class="side-label foe">☠ Government ☠</div>
-          <div id="players-right" class="players-col"></div>
-        </td>
-      </tr>
-      <tr>
-        <td colspan="3">
-          <div class="box">
-            <div class="box-title">:: Battle Log ::</div>
-            <div id="log" class="box-body"></div>
-          </div>
-        </td>
-      </tr></table>
+        </div>
+        <div id="side-panel">
+          <button type="button" id="miracles-btn" class="btn">✨ Miracles <span id="miracle-count"></span></button>
+          <div id="card-detail" class="box"><div class="detail-hint">Hover a card to see its details.</div></div>
+        </div>
+        <div id="log-box" class="box">
+          <div class="box-title">:: Battle Log ::</div>
+          <div id="log" class="box-body"></div>
+        </div>
+      </div>
     </section>
   </div>
 

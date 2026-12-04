@@ -8,11 +8,11 @@
 window.GAME_CONFIG = {
   startHP: 40,
   maxHP: 99,
-  startMP: 8,
+  startMP: 10,
   maxMP: 99,
   maxGold: 99,           // most money (gold) a player can hold
   mpRegen: 0,            // MP gained at the start of each of your turns (0 = MP only comes from cards)
-  startGold: 10,
+  startGold: 20,
   startHand: 7,          // cards dealt at the start
   drawPerUsedCard: 1,    // base rule: every card you use (incl. +ATK cards and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
@@ -146,6 +146,8 @@ window.EFFECTS = {
 //            add-on +$1, pierce +$3, hits all enemies +$3, on-hit status +$2,
 //            blocks miracles (magic) +$2, reflect +$5
 // Optional on any card: art (an emoji or short text shown on the card).
+// Optional on any card: shortDesc (a shorter text for the fixed-size cards on the battlefield,
+//   for cards whose full text doesn't fit there; the full text still shows on hover).
 // Optional on any card: explodeChance: 0..1 (each start of the holder's turn, chance it goes off for
 //                       explodeDamage, default 1000, to the holder; the card is used up).
 // target "random_enemy": the card hits a random enemy (no aiming).
@@ -494,7 +496,8 @@ window.CARDS = [
     desc: "Blocks 10, but the wearer catches 🤒 Fever." },
   { id: "heathazearmor", name: "Heat-Haze Armor", type: "armor", defense: 12, element: "fire", weight: 1, price: 15 },
   { id: "marsring", name: "Mars Ring", type: "armor", defense: 0, element: "fire", ring: { counter: 0.75 }, weight: 1, price: 10,
-    desc: "Ring: add it to your defense. If you take damage, strike back at the attacker for that much (75% to hit, Fire)." },
+    desc: "Ring: add it to your defense. If you take damage, strike back at the attacker for that much (75% to hit, Fire).",
+    shortDesc: "Ring: add to your defense. When hurt, 75% to strike back for that much (Fire)." },
   // ----- Water armor -----
   { id: "aquashoes", name: "Aqua Shoes", type: "armor", defense: 1, element: "water", weight: 5, price: 2 },
   { id: "aquagloves", name: "Aqua Gloves", type: "armor", defense: 2, element: "water", weight: 4, price: 4 },
@@ -639,7 +642,8 @@ window.CARDS = [
   // ----- Items -----
   { id: "bomba",     name: "BOMBA",         type: "item", target: "random_enemy", explodeChance: 0.01, explodeDamage: 1000,
     weight: 1, price: 5, art: "💣", effects: [{ kind: "passCard" }], noDiscard: true,
-    desc: "In your hand: 1% chance each turn to explode for 1000 damage. Can't be discarded, and can't be handed back to whoever gave it to you for 5 turns." },
+    desc: "In your hand: 1% chance each turn to explode for 1000 damage. Can't be discarded, and can't be handed back to whoever gave it to you for 5 turns.",
+    shortDesc: "Give to a random enemy. 1% a turn to explode for 1000. Can't discard or pass back for 5 turns." },
   { id: "godkiller", name: "Godkiller",     type: "item", target: "enemy", needsGuardian: true, weight: 1, price: 20, art: "🗡️",
     effects: [{ kind: "slayGuardian" }, { kind: "selfDamage", amount: 10, reason: "the Godkiller" }] },
   { id: "spiritbell", name: "Spirit Bell",   type: "item", target: "self", selfOnly: true, weight: 2, price: 8, art: "🔔",

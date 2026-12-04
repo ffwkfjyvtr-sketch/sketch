@@ -1632,7 +1632,10 @@
     if (sound) cards.forEach((_, i) => setTimeout(() => window.SFX?.cardSound(), (i * step + 0.2) * 1000));
     cards.forEach((c, i) => {
       if (i) row.append(el("span", "plus", "+"));
-      const ce = cardEl(c, true);
+      const ce = stageCardEl(c);
+      // Battlefield cards are a fixed size with their text cut short: hover for all of it.
+      ce.onmouseenter = () => showCardDetail(c);
+      ce.onmouseleave = () => showCardDetail(null);
       if (animate) { ce.classList.add("deal-in"); ce.style.animationDelay = `${i * step}s`; }
       row.append(ce);
     });
@@ -1844,12 +1847,12 @@
       if (!c?.dreamt || dreamRevealed.has(c.uid) || !els[i]) return;
       dreamRevealed.add(c.uid);
       const shown = c.disguise ? { ...c.disguise, uid: c.uid, _haze: true } : { ...c, _haze: true };
-      const fake = cardEl(shown, true);
+      const fake = stageCardEl(shown);
       els[i].replaceWith(fake);
       setTimeout(() => {
         if (!fake.isConnected) return;
         if (c.disguise) {
-          const real = cardEl(c, true);
+          const real = stageCardEl(c);
           real.classList.add("dream-unmask");
           fake.replaceWith(real);
           try { window.SFX?.sighSound(); } catch (e) { /* ignore */ }
@@ -1971,7 +1974,8 @@
   // =================================================================
   function showScreen(name) {
     for (const s of ["start", "lobby", "game"]) $(`#${s}-screen`).classList.toggle("hidden", s !== name);
-    $("#room-badge").textContent = net.code && name !== "start" ? `ROOM: ${net.code}` : "";
+    document.body.classList.toggle("in-game", name === "game"); // hides the banner and menu bar
+    setBadge(net.code && name !== "start" ? `ROOM: ${net.code}` : "");
     if (name !== "game") document.body.classList.remove("apocalypse");
     $("#fake-loader").classList.toggle("hidden", name === "game"); // joke loader goes away once the battle starts
     $("#chat-toggle").classList.toggle("hidden", name === "start"); // chat is there once you're in a room
@@ -1990,6 +1994,27 @@
     b.append(winTitle(title));
     return b;
   }
+  // Room / turn info shows in the banner, and in the game bar during a match.
+  function setBadge(text) { $("#room-badge").textContent = text; $("#game-badge").textContent = text; }
+
+  // "← Leave match": ask first, then go back to the start screen. Uses the info
+  // window so it never replaces a pending attack/defend prompt in the game modal.
+  function confirmLeave() {
+    const box = openInfo("Leave match");
+    const host = net.role === "host";
+    const leave = el("button", "btn big", "Leave");
+    leave.onclick = () => { clearSession(); location.reload(); };
+    const stay = el("button", "btn", "Stay");
+    stay.onclick = closeInfo;
+    const btns = el("div", "leave-btns");
+    btns.append(stay, leave);
+    box.append(el("div", "modal-title", "Leave this match?"),
+      el("div", "modal-sub", host
+        ? "You're the host, so the match ends for everyone."
+        : "A bot takes over your seat, and you can't come back to this match."),
+      btns);
+  }
+
   function hideModal() { $("#modal").classList.add("hidden"); }
   function setStartStatus(t) { $("#start-status").textContent = t; }
   function setLobbyStatus(t) { $("#lobby-status").textContent = t; }
@@ -2005,7 +2030,7 @@
   }
 
   function resetBoard() {
-    $("#players-left").innerHTML = ""; $("#players-right").innerHTML = ""; playerEls.clear();
+    $("#players").innerHTML = ""; playerEls.clear();
     lastPlay = null; stageKey = null; seenHand.clear(); turnKey = null;
     $("#stage-left").innerHTML = ""; $("#stage-right").innerHTML = "";
   }
@@ -2107,14 +2132,46 @@
     if (c.type === "armor") stat = c.ring ? "💍 Ring" : `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
-    const tags = [c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
-    const effects = [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
+    const effects = cardEffectsText(c);
     d.innerHTML = `
       <div class="chead"><span>${isMiracle(c) ? "miracle" : esc(c.type)}</span>${elHtml}</div>
       <div class="cname">${esc(cardName(c))}</div>
       <div class="cart">${window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</div>
       ${stat ? `<div class="cstat">${stat}</div>` : ""}
       <div class="cdesc">${effects}</div>`;
+    return d;
+  }
+
+  // A card's effect text (what it does beyond its numbers).
+  function cardEffectsText(c) {
+    const tags = [c.reflect && "<b>Reflects attacks</b>", c.pierce && !c.desc && "Piercing"].filter(Boolean).join(". ");
+    return [(c.effects || []).map((e) => (e.chance != null ? `${Math.round(e.chance * 100)}%: ` : "") + describeEffect(e)).join(", "), tags, esc(c.desc || "")].filter(Boolean).join(". ");
+  }
+
+  // A card on the battlefield: one fixed-size wide tile. Picture on the left; name,
+  // main number and a short effect text on the right; price in a gold coin.
+  // Long text is shrunk or cut to fit (fitCardText); hover shows the whole card.
+  function stageCardEl(c) {
+    const ce = cardElement(c);
+    const d = el("div", `card scard type-${esc(c.type)} elc-${esc(ce)}${c._haze ? " dream-haze" : ""}`);
+    const art = window.renderCardArt && c.artStyle !== "emoji" ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`;
+    const pct = c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "";
+    // Main number in big letters; the smaller extras go in front of the effect text.
+    let main = compactStat(c), extra = [];
+    if (c.type === "weapon") { main = (c.addon ? `+${atkText(c)} ATK` : `ATK ${atkText(c)}`) + pct; if (c.defense) extra.push(`DEF ${c.defense}`); }
+    if (c.type === "spell") extra.unshift(`🔷 ${c.mpCost || 0} MP`);
+    if (c.type === "item") main = "";
+    const text = c.shortDesc ? esc(c.shortDesc) : cardEffectsText(c);
+    const desc = [extra.join(" · "), text].filter(Boolean).join(extra.length && text ? " · " : "");
+    const price = isMiracle(c) ? "" : `<span class="sprice" title="Price">$${priceOf(c)}</span>`;
+    d.innerHTML = `
+      <div class="sart">${art}${ce !== "none" ? `<span class="el-badge" title="${esc(ELEMENTS[ce]?.label || ce)}">${ELEMENTS[ce]?.icon || ""}</span>` : ""}</div>
+      <div class="sbody">
+        <div class="sname">${esc(cardName(c))}</div>
+        ${main ? `<div class="smain">${esc(main)}</div>` : ""}
+        <div class="sdesc">${desc}</div>
+      </div>
+      ${price}`;
     return d;
   }
 
@@ -2129,11 +2186,13 @@
     box.append(big);
   }
 
-  // The miracles a player has learned, as small name chips.
-  function miracleRow(p) {
-    if (!p.miracles?.length) return "";
-    return `<div class="prow miracle-row">${p.miracles.map((c) =>
-      `<span class="mchip" data-uid="${esc(String(c.uid))}">${esc(c.name)}</span>`).join("")}</div>`;
+  // Miracles view (the ✨ Miracles button): a player's learned miracles as small
+  // picture icons, shown in place of their HP / MP / gold.
+  function miracleIcons(p) {
+    if (!p.miracles?.length) return `<div class="pmir"></div>`; // none yet: just blank
+    return `<div class="pmir">${p.miracles.map((c) =>
+      `<span class="mini-mir" data-uid="${esc(String(c.uid))}">${window.renderCardArt && c.artStyle !== "emoji"
+        ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</span>`).join("")}</div>`;
   }
 
   // The guardian attached to a player (hover to see its moves).
@@ -2145,15 +2204,20 @@
   }
 
   function renderPlayers(self) {
-    const left = $("#players-left"), right = $("#players-right");
-    // You (or the first player, when spectating) + teammates on the left, everyone else on the right
+    const col = $("#players");
+    // Everyone sits in one column right of the battlefield: you (or the first player, when
+    // spectating) first, then your teammates, then everyone else.
     const anchor = self || view.players[0];
-    const ordered = [...view.players].sort((a, b) => (b.id === anchor.id) - (a.id === anchor.id));
-    for (const p of ordered) {
+    const rank = (p) => (p.id === anchor.id ? 0 : sameTeam(anchor, p) ? 1 : 2);
+    const ordered = [...view.players].sort((a, b) => rank(a) - rank(b));
+    for (const [i, p] of ordered.entries()) {
       let d = playerEls.get(p.id);
       if (!d) { d = el("div", "player"); playerEls.set(p.id, d); }
-      const col = sameTeam(anchor, p) ? left : right;
-      if (d.parentNode !== col) col.appendChild(d);
+      // Only move a card when it's out of place, so its animations don't restart.
+      if (col.children[i] !== d) col.insertBefore(d, col.children[i] || null);
+      const ally = sameTeam(anchor, p);
+      d.classList.toggle("ally", ally);
+      d.classList.toggle("foe", !ally);
       d.classList.toggle("current", p.id === view.current);
       d.classList.toggle("dead", !p.alive);
       const tgt = ui.mode === "target" && isValidTarget(self, ui.selected, p);
@@ -2173,23 +2237,23 @@
         d.innerHTML = `
         <div class="ptitle" style="background:${p.color}"><span>${esc(p.name)}${p.kind === "ai" ? " 🤖" : ""}</span>
           ${p.team != null ? `<span class="team">T${p.team}</span>` : ""}</div>
-        <div class="pstats"><span class="st-hp">❤️ ??</span><span class="st-mp">🔷 ??</span><span class="st-gold">💰 ??</span></div>
+        ${ui.miraclesOpen ? `<div class="pmir"><span class="pmir-empty">🌫️ ???</span></div>`
+          : `<div class="pstats"><span class="st-hp">❤️ ??</span><span class="st-mp">🔷 ??</span><span class="st-gold">💰 ??</span></div>`}
         <div class="prow">🌫️ ???</div>`;
         continue;
       }
       d.innerHTML = `
         <div class="ptitle" style="background:${p.color}"><span>${esc(p.name)}${p.id === net.myId ? " (you)" : ""}${p.kind === "ai" ? " 🤖" : ""}</span>
           ${p.team != null ? `<span class="team">T${p.team}</span>` : ""}</div>
-        <div class="pstats">
+        ${ui.miraclesOpen ? miracleIcons(p) : `<div class="pstats">
           <span class="st-hp" data-tip="HP (max ${C.maxHP})">❤️ ${p.hp}</span>
           <span class="st-mp" data-tip="MP (max ${C.maxMP})">🔷 ${p.mp}</span>
           <span class="st-gold" data-tip="Gold (max ${C.maxGold ?? 99})">💰 ${p.gold}</span>
-        </div>
+        </div>`}
         ${statuses ? `<div class="prow">${statuses}</div>` : ""}
-        ${miracleRow(p)}
         ${guardianRow(p)}`;
       // Hover a learned miracle to see its card in the detail panel.
-      d.querySelectorAll(".mchip").forEach((ch) => {
+      d.querySelectorAll(".mini-mir").forEach((ch) => {
         const c = (p.miracles || []).find((m) => String(m.uid) === ch.dataset.uid);
         ch.onmouseenter = () => showCardDetail(c);
         ch.onmouseleave = () => showCardDetail(null);
@@ -2206,8 +2270,8 @@
     return ui.target != null ? [ui.target] : [];
   }
 
-  // The battlefield is split by team: your side (Sketch) on the left, the
-  // enemies (Government) on the right. Attacks show on the attacker's side,
+  // The battlefield is split by team: your side on the left, the
+  // enemies on the right. Attacks show on the attacker's side,
   // blocks on the defender's side.
   function stageSides() {
     const anchor = me() || view?.players[0];
@@ -2246,7 +2310,25 @@
 
   // The battlefield has a fixed height. Each side's contents go in one inner
   // box that is shrunk to fit when it holds too much (big combos, many targets).
+  // Fixed-size battlefield cards: if a card's text doesn't fit, make it a little smaller
+  // (down to 9px). Anything still too long is cut off with "…".
+  function fitCardText(box) {
+    for (const d of box.querySelectorAll(".scard .sdesc")) {
+      d.style.cssText = ""; // measure without the cut-off first
+      let fs = 10;
+      for (const next of [9.5, 9]) {
+        if (d.scrollHeight <= d.clientHeight + 1) break;
+        fs = next; d.style.fontSize = fs + "px";
+      }
+      if (d.scrollHeight > d.clientHeight + 1) { // still too long: cut it off at the last line that fits
+        d.style.display = "-webkit-box";
+        d.style.webkitLineClamp = String(Math.max(1, Math.floor(d.clientHeight / (fs * 1.2))));
+      }
+    }
+  }
+
   function fitSide(box, wrap) {
+    fitCardText(box);
     let inner = box.firstElementChild;
     if (wrap) {
       inner = el("div", "stage-inner");
@@ -2408,8 +2490,8 @@
     if (!view.apocalypse) apocShown = false;
     document.body.classList.toggle("apocalypse", !!view.apocalypse); // the background turns red
     const left = view.apocalypseAt ? view.apocalypseAt - (view.turnCount + 1) : null;
-    $("#room-badge").textContent = [net.code && `ROOM: ${net.code}`, `TURN ${view.turnCount + 1}`,
-      view.apocalypse ? "☄️ APOCALYPSE" : left != null ? `☄️ in ${left} turn${left === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+    setBadge([net.code && `ROOM: ${net.code}`, `TURN ${view.turnCount + 1}`,
+      view.apocalypse ? "☄️ APOCALYPSE" : left != null ? `☄️ in ${left} turn${left === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "));
     const self = me();
     // New turn: wipe the last fight off the battlefield.
     const tk = `${view.round}:${view.current}`;
@@ -2455,13 +2537,14 @@
     const TYPE_ORDER = { weapon: 0, armor: 1, item: 2, spell: 3 };
     const handShown = (self?.hand || []).map(dreamView)
       .map((c, i) => [c, i]).sort((a, b) => (TYPE_ORDER[a[0].type] ?? 9) - (TYPE_ORDER[b[0].type] ?? 9) || a[1] - b[1]).map(([c]) => c);
-    // Pray: always the first slot; only usable on your turn when you can't attack.
+    // Pray: a wide button above your hand; only usable on your turn when you can't attack.
+    const praySlot = $("#pray-slot"); praySlot.innerHTML = "";
     if (self && self.alive) {
       const canPray = active && ui.mode === "pick" && !hasAttackOption(self, view.players);
-      const pc = el("div", `card pray-card${canPray ? "" : " disabled"}`, `<div class="pray-label">Pray</div>`);
+      const pc = el("button", `act-btn pray-btn${canPray ? "" : " disabled"}`, "🙏 Pray");
+      pc.type = "button"; pc.disabled = !canPray;
       if (canPray) pc.onclick = () => ui.done({ type: "pray" });
-      hand.appendChild(pc);
-
+      praySlot.appendChild(pc);
     }
     for (const c of handShown) {
       const ce = cardEl(c, clickable(c, false), true);
@@ -2475,34 +2558,47 @@
       decorate(ce, c);
       hand.appendChild(ce);
     }
+    const discardSlot = $("#discard-slot"); discardSlot.innerHTML = "";
     if (self && self.alive) {
-      // Discard (Sacrifice during the Apocalypse): last slot, after your cards. Click it, pick
-      // cards, click it again to throw them away.
+      // Discard (Sacrifice during the Apocalypse): button above the right end of your hand.
+      // Click it, pick cards, click it again to throw them away.
       const word = view.apocalypse ? "Sacrifice" : "Discard";
       const canDis = active && (ui.mode === "pick" || ui.mode === "discard");
       const picking = ui.mode === "discard";
-      const dc = el("div", `card pray-card discard-card${canDis ? "" : " disabled"}${picking ? " on" : ""}`,
-        `<div class="pray-label">${word}${picking && ui.discard.size ? ` (${ui.discard.size})` : ""}</div>`);
+      const dc = el("button", `act-btn discard-btn${canDis ? "" : " disabled"}${picking ? " on" : ""}`,
+        `🗑 ${word}${picking && ui.discard.size ? ` (${ui.discard.size})` : ""}`);
+      dc.type = "button"; dc.disabled = !canDis;
       if (canDis) dc.onclick = () => {
         if (!picking) { ui.mode = "discard"; ui.discard = new Set(); ui.selected = null; ui.combo = []; ui.target = null; }
         else if (ui.discard.size) return ui.done({ type: "discard", cards: [...ui.discard] });
         else ui.mode = "pick";
         renderGame();
       };
-      hand.appendChild(dc);
+      discardSlot.appendChild(dc);
     }
     if (!(self?.hand || []).length) hand.append(el("div", "stage-empty", self && !self.alive ? "(ur out!!)" : "(no cards)"));
 
     // Learned miracles: cast again any turn (or when attacked, for defensive ones) if you have the MP.
-    const mir = $("#miracles"); mir.innerHTML = "";
+    // In the Miracles view they're the icons in your own player row; click one to use it.
     const learned = self?.miracles || [];
     $("#miracle-count").textContent = `${learned.length}/${C.maxMiracles ?? 6}`;
+    let castable = false;
+    const myRow = self && playerEls.get(self.id);
     for (const c of learned) {
-      const ce = cardEl(c, clickable(c, true), true);
-      decorate(ce, c);
-      mir.appendChild(ce);
+      const ok = clickable(c, true);
+      castable ||= ok;
+      const icon = myRow?.querySelector(`.mini-mir[data-uid="${CSS.escape(String(c.uid))}"]`);
+      if (!icon) continue;
+      icon.classList.add("mine");
+      icon.classList.toggle("disabled", !ok);
+      decorate(icon, c);
+      const use = icon.onclick;
+      if (use) icon.onclick = (e) => { e.stopPropagation(); use(); }; // don't also click the player row
     }
-    if (!learned.length) mir.append(el("div", "stage-empty", "cast a miracle to learn it"));
+    // The Miracles button switches every player row to miracle icons and back; it glows
+    // when one of your miracles can be used right now and the icons aren't showing.
+    $("#miracles-btn").classList.toggle("on", !!ui.miraclesOpen);
+    $("#miracles-btn").classList.toggle("ready", castable && !ui.miraclesOpen);
 
     const ctr = $("#controls"); ctr.innerHTML = "";
     const hint = $("#hint");
@@ -2560,14 +2656,14 @@
       <ul>
         <li><b>Use a card</b>: attack with a ⚔ weapon, cast a 🔮 miracle (costs MP) or use a 🧪 item.</li>
         <li><b>+ATK cards</b>: after picking a weapon, click cards marked <b>⚔ +N</b> to add their ATK to it.</li>
-        <li><b>🙏 Pray</b> (the first card in ur hand): draw 1 card. Only when u can't attack with anything.</li>
-        <li><b>Discard</b> (the dark grey slot at the end of ur hand): click it, pick any cards except weapons, then click it again. They're thrown away and u get nothing back.
+        <li><b>🙏 Pray</b> (the big button above ur hand): draw 1 card. Only when u can't attack with anything.</li>
+        <li><b>Discard</b> (the grey button above the right end of ur hand): click it, pick any cards except weapons, then click it again. They're thrown away and u get nothing back.
           Once the <b>Apocalypse</b> begins it becomes <b>Sacrifice</b>: u draw as many new cards as u throw away (and each new card might be a demon).</li>
       </ul>
       <h3>Drawing</h3>Every card u use is replaced with a new one: weapons, +ATK cards, miracles, items and the armor u block with.
       <h3>Miracles</h3>Miracles are the 🔮 cards with names in &lt; &gt;. Each costs MP.
       <ul>
-        <li><b>Learning</b>: cast a miracle once and it's learned. It moves to ur Miracles panel and u can cast it again on any turn, as long as u have the MP.</li>
+        <li><b>Learning</b>: cast a miracle once and it's learned. Press ✨ Miracles to see every player's learned miracles in place of their stats; click one of urs to cast it again on any turn, as long as u have the MP.</li>
         <li><b>Limit</b>: u can know ${C.maxMiracles ?? 6} miracles. Learning one more makes u forget the oldest.</li>
         <li><b>Drawing</b>: casting a miracle gives u a new card, unless ur hand is already at ${C.maxHand}.</li>
         <li><b>Protection</b>: learned miracles can't be stolen or bought. Unlearned ones are worth 0 gold when sold or bought.</li>
@@ -2723,6 +2819,10 @@
   link("#nav-top", () => window.scrollTo(0, 0));
   link("#nav-rules", showRules);
   link("#nav-cards", showCardList);
+  link("#bar-rules", showRules);
+  link("#bar-cards", showCardList);
+  $("#leave-btn").onclick = confirmLeave;
+  $("#miracles-btn").onclick = () => { ui.miraclesOpen = !ui.miraclesOpen; renderGame(); };
   $("#info-modal").addEventListener("click", (e) => { if (e.target.id === "info-modal") closeInfo(); });
   showCounter();
   showScreen("start");
