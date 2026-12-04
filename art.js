@@ -560,6 +560,8 @@
     return BG[bgKey](s) + obj();
   }
 
+  // Cards that replaced older ones with the same job keep the old painting.
+  S.supermirror = S.mirror; S.rainbowcurtain = S.nullward; S.flameshield = S.emberguard; S.iceshield = S.coralshield; S.resinwovenrobe = S.oakshield; S.woodenshield = S.buckler; S.earthenbracers = S.stonebulwark;
   window.renderCardArt = function (card) {
     const s = hash(card.id || card.name);
     const scene = (S[card.id] || ((sd) => autoScene(card, sd)))(s);
