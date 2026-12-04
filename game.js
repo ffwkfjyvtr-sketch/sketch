@@ -1918,7 +1918,7 @@
       }, delay);
     });
   }
-  const DRAW_MS = 500; // one card's draw animation; cards are drawn one after another
+  const DRAW_MS = 300; // one card's draw animation; cards are drawn one after another
   let drawQueueEnd = 0;  // when the last queued draw animation finishes
   let turnKey = null; // whose turn the battlefield is showing
 
