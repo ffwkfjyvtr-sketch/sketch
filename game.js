@@ -732,6 +732,8 @@
     if (t === "all_enemies") return enemiesOf(p);
     if (t === "all") return state.players.filter((x) => x.alive);
     if (t === "random_enemy") { const e = enemiesOf(p); return e.length ? [pick(e)] : []; }
+    // Dangerous Pestle: any living player at all, allies and yourself included.
+    if (t === "random_any") { const o = state.players.filter((x) => x.alive); return o.length ? [pick(o)] : []; }
     return chosen ? [chosen] : [];
   }
 
@@ -970,6 +972,7 @@
     else for (const e of c.effects || []) s += e.kind === "damage" || e.kind === "drain" ? e.amount : e.kind === "status" ? 4 : 2;
     // Hits every enemy: worth the expected number of hits (enemies × hit chance).
     if (c.lastShot) s -= 5; // bots hold on to it for the last shot
+    if (cardTarget(c) === "random_any") s *= 0.5; // might hit a friend, or yourself
     if (c.recoil) s -= 6; // it hurts them too, so bots only swing it when there is nothing better
     if (cardTarget(c) === "all_enemies") s *= c.hit != null ? Math.max(1, enemyCount) * c.hit : 1.8;
     return s;
