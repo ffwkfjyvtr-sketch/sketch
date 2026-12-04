@@ -249,6 +249,7 @@ window.CARDS = [
   { id: "fuckyoubow", name: "Fuck You Bow", type: "weapon", power: 1, element: "light", hit: 0.3, weight: 1, price: 15,
     lastShot: { power: 30, hit: 0.75 },
     desc: "If you die with it in hand: one last shot, 75% to hit for 30 ATK Light at whoever killed you." },
+  { id: "gamersword", name: "Gamer Sword", type: "weapon", power: 30, element: "none", weight: 1, price: 30 },
 
   // ----- Armor -----
   { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 8, price: 3 },
