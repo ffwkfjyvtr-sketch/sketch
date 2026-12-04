@@ -1805,6 +1805,7 @@
     ui.combo = [];
     ui.mode = "target"; ui.selected = card;
     ui.target = defaultTarget(self, card);
+    if (ui.target != null) { try { window.SFX?.play("target"); } catch (e) {} } // aimed automatically: same sound as aiming by hand
     renderGame();
   }
 
