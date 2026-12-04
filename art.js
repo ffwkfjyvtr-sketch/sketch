@@ -562,6 +562,8 @@
 
   // Cards that replaced older ones with the same job keep the old painting.
   S.supermirror = S.mirror; S.rainbowcurtain = S.nullward; S.flameshield = S.emberguard; S.iceshield = S.coralshield; S.resinwovenrobe = S.oakshield; S.woodenshield = S.buckler; S.earthenbracers = S.stonebulwark; S.spring = S.mend; S.singingvoice = S.purify; S.fog = S.mist; S.berrysyrup = S.tonic; S.rosehipbrew = S.draught;
+  // Share the kit so the art-*.js files can add paintings (they fill in S by card id).
+  window.ART = { S, BG, O, T, sky, glow, disc, stars, rays, id, ink, rng, hash, club, devil, MOUNTAINS, HILLS, WAVES, DUNES, TREES, ELEMENT_BG };
   window.renderCardArt = function (card) {
     const s = hash(card.id || card.name);
     const scene = (S[card.id] || ((sd) => autoScene(card, sd)))(s);

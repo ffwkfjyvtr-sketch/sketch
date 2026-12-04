@@ -160,7 +160,7 @@
       case "mp": return `+${e.amount} MP`;
       case "gold": return `+${e.amount} gold`;
       case "draw": return `Draw ${e.amount}`;
-      case "status": return `${STATUSES[e.status]?.label || e.status} (${e.turns})`;
+      case "status": return STATUSES[e.status]?.good ? `${STATUSES[e.status].label} (${e.turns})` : `${STATUSES[e.status]?.label || e.status} (until cured)`;
       case "cleanse": return e.status ? `Cure ${STATUSES[e.status]?.label || e.status}` : "Cleanse all";
       case "disease": return `Infect: ${DISEASES[e.stage || "cold"]?.label || e.stage}`;
       case "exchange": return "Move points between your HP, MP and gold (1:1:1)";
@@ -475,7 +475,8 @@
     // Every attack stops on the defender's screen, even when they have
     // nothing to block with: they block or click "Accept" to take the hit.
     // Holding a Null Ward (neutralize) means any armor might become usable once it strips the element.
-    const canArmor = (c) => blocks(c) && (!opts.magic || c.magic);
+    // Rings follow the element rules like armor, but may join a defense against miracles too.
+    const canArmor = (c) => blocks(c) && (!opts.magic || c.magic || isRing(c));
     const holdsNull = element !== "none" && def.hand.some((c) => canArmor(c) && c.neutralize);
     // Deflecting weapons (Ricochet Sword) can bounce back a weapon attack of their element.
     const deflects = (c) => (c.reflectVs === "miracle" && opts.magic)          // Moonlight Axe: miracles go back
@@ -483,7 +484,7 @@
       || (c.bounceVs === "miracle" && opts.magic) // Sky Harpoon: knock a miracle off at a random player
       || (c.blockVs === "miracle" && opts.magic);  // Angel Knife: stop a miracle completely
     const usable = opts.pierce ? [] : def.hand.filter((c) =>
-      isRing(c) || deflects(c) || (c.reflect && canArmor(c)) || (canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element))));
+      deflects(c) || (c.reflect && canArmor(c)) || (canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element))));
     // Defensive miracles (from hand or learned) that apply to this attack.
     const guardsAvail = hasStatusFlag(def, "blocksSpells") || opts.inevitable ? [] // inevitable: not even miracles stop it
       : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts));
@@ -503,8 +504,7 @@
     // Reflecting / bouncing cards don't need to match the element, so they skip the stacking check.
     const turners = pickedArmorCards.filter(turnsAttack);
     const bouncer = turners.find((c) => c.bounceVs);
-    const rings = pickedArmorCards.filter(isRing);
-    chosen = [...validArmor(pickedArmorCards.filter((c) => !turnsAttack(c) && !isRing(c)), element), ...turners, ...rings];
+    chosen = [...validArmor(pickedArmorCards.filter((c) => !turnsAttack(c)), element), ...turners]; // rings stack by element like armor
     const guards = []; let mpLeft = def.mp;
     for (const u of picked) {
       const g = guardsAvail.find((c) => c.uid === u);
@@ -985,6 +985,7 @@
       await flushDemons();
     }
     for (const k of Object.keys(p.status)) {
+      if (!STATUSES[k]?.good) continue; // afflictions (Fog, Dream, Poison...) stay until something cures them
       if (p.statusFresh?.[k]) continue; // gained this turn: starts counting next turn
       if (--p.status[k] <= 0) { delete p.status[k]; log(`${nm(p)}'s ${STATUSES[k]?.label || k} wears off.`); }
     }
@@ -1457,11 +1458,32 @@
     chat.lines.push(msg);
     if (chat.lines.length > 300) chat.lines.shift();
     if (msg.room !== chat.room) chat.unread[msg.room] = true;
+    if (!chatOpen()) { chat.unseen = (chat.unseen || 0) + 1; }
+    floatChat(msg);
     renderChat();
   }
-  function clearChat() { chat.lines = []; chat.unread = { all: false, team: false }; chat.room = "all"; renderChat(); }
+  // A new message floats up from the bottom of the screen and fades away.
+  function floatChat(msg) {
+    const layer = $("#chat-floats"); if (!layer) return;
+    const d = el("div", "chat-float" + (msg.room === "team" ? " team" : "") + (msg.from.id === net.myId ? " mine" : ""),
+      `${msg.room === "team" ? "<i>[team]</i> " : ""}<b style="color:${esc(msg.from.color)}">${esc(msg.from.name)}</b>: ${esc(msg.text)}`);
+    d.style.left = `${8 + Math.random() * 60}%`;
+    d.style.animationDuration = `${9 + Math.min(4, msg.text.length / 40)}s`;
+    d.addEventListener("animationend", () => d.remove());
+    layer.appendChild(d);
+  }
+  const chatOpen = () => !$("#chat-panel")?.classList.contains("hidden");
+  function setChatOpen(open) {
+    $("#chat-panel").classList.toggle("hidden", !open);
+    if (open) { chat.unseen = 0; renderChat(); const box = $("#chat-lines"); box.scrollTop = box.scrollHeight; $("#chat-input").focus(); }
+    else renderChat();
+  }
+  function clearChat() { chat.lines = []; chat.unread = { all: false, team: false }; chat.room = "all"; chat.unseen = 0; renderChat(); }
   function renderChat() {
     const box = $("#chat-lines"); if (!box) return;
+    const badge = $("#chat-badge");
+    badge.textContent = chat.unseen > 99 ? "99+" : String(chat.unseen || 0);
+    badge.classList.toggle("hidden", !chat.unseen);
     const myTeam = me()?.team ?? (net.lobbyPlayers || []).find((p) => p.id === net.myId)?.team ?? lobby.find((p) => p.id === net.myId)?.team ?? null;
     if (myTeam == null && chat.room === "team") chat.room = "all";
     for (const b of document.querySelectorAll(".chat-tab")) {
@@ -1621,8 +1643,6 @@
       else if (isGuard(card)) {
         if (mpCost([...pickedGuards(), card]) > (self?.mp ?? 0)) return flash(); // not enough MP
         ch.add(card.uid);
-      } else if (isRing(card)) {
-        ch.add(card.uid); // rings stack with anything
       } else if (turnsAttack(card)) {
         if (pickedTurners().length) return flash(); // one reflect / bounce is enough
         ch.add(card.uid);
@@ -1687,8 +1707,7 @@
     const mine = [...(me()?.hand || []), ...(me()?.miracles || [])];
     return [...ui.defend.chosen].map((u) => mine.find((c) => c.uid === u)).filter(Boolean);
   }
-  const pickedArmor = () => pickedCards().filter((c) => blocks(c) && !turnsAttack(c) && !isRing(c));
-  const pickedRings = () => pickedCards().filter(isRing);
+  const pickedArmor = () => pickedCards().filter((c) => blocks(c) && !turnsAttack(c));
   const pickedTurners = () => pickedCards().filter(turnsAttack);
   // The attack's element as you'll face it (none, once you've picked a Null Ward).
   const defElement = () => (pickedArmor().some((c) => c.neutralize) ? "none" : ui.defend.req.element);
@@ -1703,7 +1722,7 @@
     const { req } = ui.defend;
     const guards = pickedGuards();
     const turners = pickedTurners();
-    const cards = [...validArmor(pickedArmor(), defElement()), ...turners, ...pickedRings(), ...guards];
+    const cards = [...validArmor(pickedArmor(), defElement()), ...turners, ...guards];
     if (turners.some((c) => c.blockVs) && !turners.some((c) => reflectsVs(c, req.magic) || c.bounceVs)) return { cards, html: "🛡 BLOCKS THE MIRACLE!" };
     if ((turners.some((c) => c.bounceVs) || guards.some((g) => g.guard.bounce)) && !cards.some((c) => reflectsVs(c, req.magic)) && !guards.some((g) => g.guard.reflect))
       return { cards, html: "🎯 BOUNCE! (random player)" };
@@ -1851,6 +1870,8 @@
     $("#room-badge").textContent = net.code && name !== "start" ? `ROOM: ${net.code}` : "";
     if (name !== "game") document.body.classList.remove("apocalypse");
     $("#fake-loader").classList.toggle("hidden", name === "game"); // joke loader goes away once the battle starts
+    $("#chat-toggle").classList.toggle("hidden", name === "start"); // chat is there once you're in a room
+    if (name === "start") $("#chat-panel").classList.add("hidden");
   }
   function winTitle(title, onClose) {
     const t = el("div", "win-title", `<span>${esc(title)}</span>`);
@@ -1988,13 +2009,9 @@
     if (!box) return;
     box.innerHTML = "";
     if (!c) { box.append(el("div", "detail-hint", "Hover a card to see its details.")); return; }
-    const big = cardEl(c, true);
+    const big = cardEl(c, true); // just the card itself; no extra text underneath
     big.classList.add("detail-card");
     box.append(big);
-    const lines = fullTip(c).split("\n").slice(1); // the card itself already shows the name
-    const info = el("div", "detail-text");
-    for (const line of lines) if (line.trim()) info.append(el("div", "detail-line", esc(line)));
-    box.append(info);
   }
 
   // The miracles a player has learned, as small name chips.
@@ -2032,7 +2049,9 @@
       // Hover a status or disease icon for a short explanation.
       const tip = (info, k, extra = "") => `${info?.label || k}${info?.desc ? ": " + info.desc : ""}${extra}`;
       const statuses = Object.entries(p.status).map(([k, t]) =>
-          `<span class="st" data-tip="${esc(tip(STATUSES[k], k, ` (${t} turn${t === 1 ? "" : "s"} left)`))}">${STATUSES[k]?.icon || esc(k)}${t}</span>`).join(" ")
+          STATUSES[k]?.good
+            ? `<span class="st" data-tip="${esc(tip(STATUSES[k], k, ` (${t} turn${t === 1 ? "" : "s"} left)`))}">${STATUSES[k]?.icon || esc(k)}${t}</span>`
+            : `<span class="st" data-tip="${esc(tip(STATUSES[k], k, " (until cured)"))}">${STATUSES[k]?.icon || esc(k)}</span>`).join(" ")
         + (dz ? ` <span class="st" data-tip="${esc(tip(dz, p.disease, " (disease: may get worse on its own)"))}">${dz.icon}</span>` : "");
       // Fog: you can't see what's happening to anyone else.
       if (self && p.id !== self.id && hasStatusFlag(self, "blind") && self.alive) {
@@ -2288,7 +2307,6 @@
         if (!ui.defend.req.usable.includes(c.uid)) return false;
         if (ui.defend.chosen.has(c.uid)) return true;
         if (ui.defend.req.oneDefense && ui.defend.chosen.size >= 1) return false; // Flash
-        if (isRing(c)) return true;
         if (turnsAttack(c)) return !pickedTurners().length;
         return isGuard(c) ? mpCost([...pickedGuards(), c]) <= (self?.mp ?? 0)
           : canStack([...pickedArmor(), c], c.neutralize ? "none" : defElement()) || !!nullHelper(c);
@@ -2569,6 +2587,8 @@
     const inp = $("#chat-input");
     sendChat(inp.value); inp.value = "";
   });
+  $("#chat-toggle").onclick = () => setChatOpen(!chatOpen());
+  $("#chat-close").onclick = () => setChatOpen(false);
   for (const b of document.querySelectorAll(".chat-tab")) b.onclick = () => { chat.room = b.dataset.room; renderChat(); $("#chat-input").focus(); };
   $("#copy-code").onclick = () => { if (net.code) navigator.clipboard?.writeText(net.code); };
   const link = (id, fn) => { $(id).onclick = (e) => { e.preventDefault(); fn(); }; };

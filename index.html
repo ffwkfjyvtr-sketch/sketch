@@ -131,18 +131,9 @@
       </tr>
       <tr>
         <td colspan="3">
-          <div class="bottom-row">
-            <div class="box log-box">
-              <div class="box-title">:: Battle Log ::</div>
-              <div id="log" class="box-body"></div>
-            </div>
-            <div class="box chat-box">
-              <div class="box-title">:: Chat ::
-                <span class="chat-tabs"><button type="button" class="chat-tab active" data-room="all">All</button><button type="button" class="chat-tab" data-room="team">Team</button></span>
-              </div>
-              <div id="chat-lines" class="box-body"></div>
-              <form id="chat-form"><input id="chat-input" maxlength="200" autocomplete="off" placeholder="Say something to everyone..."><button type="submit" class="btn small">Send</button></form>
-            </div>
+          <div class="box">
+            <div class="box-title">:: Battle Log ::</div>
+            <div id="log" class="box-body"></div>
           </div>
         </td>
       </tr></table>
@@ -160,12 +151,23 @@
   </div>
 </div>
 
+<!-- Chat: new messages float up across the screen; the button opens the full chat with history. -->
+<div id="chat-floats" aria-hidden="true"></div>
+<button type="button" id="chat-toggle" class="btn hidden">💬 Chat <span id="chat-badge" class="hidden">0</span></button>
+<div id="chat-panel" class="box hidden">
+  <div class="box-title">:: Chat ::
+    <span class="chat-tabs"><button type="button" class="chat-tab active" data-room="all">All</button><button type="button" class="chat-tab" data-room="team">Team</button></span>
+    <span class="win-x" id="chat-close" title="Close">×</span>
+  </div>
+  <div id="chat-lines" class="box-body"></div>
+  <form id="chat-form"><input id="chat-input" maxlength="200" autocomplete="off" placeholder="Say something to everyone..."><button type="submit" class="btn small">Send</button></form>
+</div>
 <div id="modal" class="hidden"><div id="modal-box"></div></div>
 <div id="info-modal" class="hidden"><div id="info-box"></div></div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-  ["cards.js", "art.js", "sfx.js", "game.js"].forEach(function (f) {
+  ["cards.js", "art.js", "art-kit.js", "art-weapons.js", "art-armor.js", "art-magic.js", "sfx.js", "game.js"].forEach(function (f) {
     document.write('<script src="' + f + '?v=' + RB_V + '"><\/script>');
   });
 </script>

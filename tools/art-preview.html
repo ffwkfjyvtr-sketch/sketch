@@ -1,0 +1,39 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Sketch card art preview</title>
+<style>
+  body { background: #222; color: #ddd; font: 11px Tahoma, sans-serif; margin: 8px; }
+  #grid { display: grid; grid-template-columns: repeat(var(--cols, 8), 150px); gap: 6px; }
+  .c { background: #333; padding: 3px; }
+  .c svg { width: 144px; height: 115px; display: block; }
+  .n { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .auto { outline: 2px solid #c00; }
+  #err { color: #f66; white-space: pre-wrap; }
+</style></head>
+<body>
+<!-- Every card's painting in a grid. Open it straight from the folder (file://).
+     ?type=weapon|armor|spell|item filters, ?from=N&n=M shows a slice. Red outline = no custom scene yet. -->
+<div id="err"></div><div id="grid"></div>
+<script>window.onerror = (m, f, l) => { document.getElementById("err").textContent += m + " @" + f + ":" + l + "\n"; };</script>
+<script src="../cards.js"></script>
+<script src="../art.js"></script>
+<script src="../art-kit.js"></script>
+<script src="../art-weapons.js"></script>
+<script src="../art-armor.js"></script>
+<script src="../art-magic.js"></script>
+<script>
+  const Q = new URLSearchParams(location.search);
+  let list = window.CARDS.filter((c) => !Q.get("type") || c.type === Q.get("type"));
+  const from = +(Q.get("from") || 0), n = +(Q.get("n") || 999);
+  list = list.slice(from, from + n);
+  if (Q.get("cols")) document.documentElement.style.setProperty("--cols", Q.get("cols"));
+  const g = document.getElementById("grid");
+  for (const c of list) {
+    const d = document.createElement("div");
+    d.className = "c" + (window.ART.S[c.id] ? "" : " auto");
+    try { d.innerHTML = window.renderCardArt(c) + `<div class="n">${c.name}</div>`; }
+    catch (e) { d.innerHTML = `<div class="n" style="color:#f66">${c.name}: ${e.message}</div>`; }
+    g.appendChild(d);
+  }
+  document.title = "done " + list.length;
+</script>
+</body></html>
