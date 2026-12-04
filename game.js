@@ -51,7 +51,9 @@
   // Does this card send the attack back? reflectVs "miracle" only does so against miracles (Sky Boots, Moonlight Axe).
   const reflectsVs = (c, magic) => !!c.reflect || (c.reflectVs === "miracle" ? !!magic : c.reflectVs != null);
   const isGuard = (c) => isMiracle(c) && !!c.guard;   // defensive: used when you're attacked
-  const isBoost = (c) => isMiracle(c) && c.boost > 0; // weapon boost: added to a weapon combo
+  const isBoost = (c) => isMiracle(c) && (c.boost > 0 || c.boostMult > 1 || !!c.makeArea); // weapon boost: added to a weapon combo
+  // Aura / Mirage only work on a single-target weapon.
+  const boostFits = (b, weapon) => !(b.boostMult || b.makeArea) || cardTarget(weapon) === "enemy";
   const cardName = (c) => (isMiracle(c) ? `<${c.name}>` : c.name);
   const mpCost = (list) => list.filter(isMiracle).reduce((s, c) => s + (c.mpCost || 0), 0);
   const priceOf = (c) => (isMiracle(c) ? 0 : c.price ?? 5); // unlearned miracles trade at 0
@@ -59,11 +61,14 @@
   function guardApplies(g, element, opts) {
     if (opts.pierce) return false;
     if (g.vs === "none") return element === "none";              // blocks no-attribute attacks
+    if (g.vs === "none_weapon") return element === "none" && !opts.magic; // Wall: no-attribute, not a miracle
     if (g.vs === "miracle") return !!opts.magic && !opts.reflected; // deflects miracles
     return false;
   }
   // mp = the MP a Magical Stick (mpPower) turns into ATK.
-  const comboPower = (main, extras, mp = 0) => [main, ...extras].reduce((s, c) => s + (c.power || 0) + (c.boost || 0) + (c.mpPower ? Math.max(0, mp) * c.mpPower : 0), 0);
+  // Aura (boostMult) multiplies the whole total.
+  const comboPower = (main, extras, mp = 0) => [main, ...extras].reduce((s, c) => s + (c.power || 0) + (c.boost || 0) + (c.mpPower ? Math.max(0, mp) * c.mpPower : 0), 0)
+    * [main, ...extras].reduce((m, c) => m * (c.boostMult || 1), 1);
   const atkText = (c) => (c.mpPower ? `MP×${c.mpPower}` : `${c.power}`);
   // ---- Element rules (see the Elements notes in cards.js) ----
   const BASIC = ["fire", "water", "wood", "earth"];
@@ -500,6 +505,7 @@
     for (const g of guards) {
       def.mp -= g.mpCost || 0;
       block += g.guard.defense || 0;
+      if (g.guard.stop) block = Math.max(block, power); // Wall: stops it completely
       if (inHand(def, g.uid)) removeCard(def, g);
       learn(def, g);
     }
@@ -520,7 +526,8 @@
       fx("block", { target: def.id, amount: block });
       log(`${nm(def)} blocks ${block} with ${shown.map((a) => esc(cardName(a))).join(", ")}.`);
     }
-    if (!reflects && bouncer) {
+    const bounceBy = bouncer || guards.find((g) => g.guard.bounce); // Turbulence bounces too
+    if (!reflects && bounceBy) {
       // Bounce: the miracle flies off at a random player. Could be anyone, even you or your allies.
       const to = pick(state.players.filter((x) => x.alive));
       fx("reflect", { from: def.id, to: to.id });
@@ -802,7 +809,10 @@
       p.mp = 0;
     }
     log(`${nm(p)} uses <b>${TYPE_ICON[card.type]} ${esc(cardName(card))}</b>${extras.length ? " + " + extras.map((x) => esc(cardName(x))).join(" + ") : ""}.`);
-    if (needsChosenTarget(card) && hasStatusFlag(p, "misdirect") && targets.some((t) => !sameTeam(p, t))) {
+    // Mirage: the weapon hits every enemy, with no hit chance to roll.
+    const area = card.type === "weapon" && extras.some((c) => c.makeArea);
+    if (area) { targets = enemiesOf(p); log(`🌀 Mirage! The attack spreads to every enemy.`); }
+    if (!area && needsChosenTarget(card) && hasStatusFlag(p, "misdirect") && targets.some((t) => !sameTeam(p, t))) {
       const pool = state.players.filter((x) => x.alive && x !== p);
       if (pool.length) { targets = [pick(pool)]; log(`🌫️ ${nm(p)} is lost in the fog and hits ${nm(targets[0])}!`); }
     }
@@ -821,7 +831,7 @@
       const inevitable = all.some((c) => c.inevitable);
       for (const t of targets) {
         // %ATK weapon: each target is hit only with the card's chance (always, with Dark Cloud).
-        if (card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
+        if (!area && card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
         await attack(p, t, power, element, { pierce, inevitable, weapon: true });
         const hit = lastHit, h = card.onHit; // after a reflection, the victim is the attacker
         // Life-stealing weapon: the attacker heals by the damage it dealt (not when it bounced back).
@@ -898,7 +908,7 @@
           const c = findCard(p, u);
           if (!c || seen.has(u)) continue;
           if (c.type === "weapon" && c.addon && inHand(p, u)) { seen.add(u); extras.push(c); }
-          else if (isBoost(c) && mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells")) { seen.add(u); extras.push(c); mp -= c.mpCost || 0; }
+          else if (isBoost(c) && boostFits(c, card) && mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells")) { seen.add(u); extras.push(c); mp -= c.mpCost || 0; }
         }
       }
       return useCard(p, card, resolveTargets(p, card, target), extras);
@@ -1046,7 +1056,7 @@
       }
       usable = usable.filter((c) => !c.neutralize && blocksElement(c.element, req.element));
       const guards = [...p.hand, ...p.miracles].filter((c) => (req.guards || []).includes(c.uid) && p.mp >= (c.mpCost || 0));
-      const bounce = guards.find((g) => g.guard.reflect);
+      const bounce = guards.find((g) => g.guard.reflect || g.guard.bounce || g.guard.stop);
       if (bounce && req.power >= 4) return { armor: [bounce.uid] };
       const pickedCards = aiDefend(p, req.power, req.element, usable);
       const picked = pickedCards.map((c) => c.uid);
@@ -1101,7 +1111,7 @@
         : [];
       if (card.type === "weapon") {
         let mp = p.mp;
-        for (const b of [...p.hand, ...p.miracles].filter(isBoost)) {
+        for (const b of [...p.hand, ...p.miracles].filter((x) => isBoost(x) && boostFits(x, card))) {
           if (mp >= (b.mpCost || 0) && Math.random() < 0.6) { extras.push(b); mp -= b.mpCost || 0; }
         }
       }
@@ -1601,6 +1611,7 @@
     if (ui.mode === "target" && ui.selected?.type === "weapon" && ((card.type === "weapon" && card.addon) || isBoost(card))) {
       const i = ui.combo.findIndex((c) => c.uid === card.uid);
       if (i >= 0) ui.combo.splice(i, 1);
+      else if (isBoost(card) && !boostFits(card, ui.selected)) return flash(); // Aura / Mirage: single-target weapons only
       else if (isBoost(card) && mpCost([...ui.combo, card]) > self.mp) return flash(); // not enough MP
       else ui.combo.push(card);
       return renderGame();
@@ -1660,10 +1671,11 @@
     const turners = pickedTurners();
     const cards = [...validArmor(pickedArmor(), defElement()), ...turners, ...pickedRings(), ...guards];
     if (turners.some((c) => c.blockVs) && !turners.some((c) => reflectsVs(c, req.magic) || c.bounceVs)) return { cards, html: "🛡 BLOCKS THE MIRACLE!" };
-    if (turners.some((c) => c.bounceVs) && !cards.some((c) => reflectsVs(c, req.magic)) && !guards.some((g) => g.guard.reflect))
+    if ((turners.some((c) => c.bounceVs) || guards.some((g) => g.guard.bounce)) && !cards.some((c) => reflectsVs(c, req.magic)) && !guards.some((g) => g.guard.reflect))
       return { cards, html: "🎯 BOUNCE! (random player)" };
     if ((cards.some((c) => reflectsVs(c, req.magic)) || guards.some((g) => g.guard.reflect)) && !req.reflected) return { cards, html: "💠 REFLECT!" };
-    const b = cards.reduce((s, c) => s + (blocks(c) ? armorValue(c) : c.guard.defense || 0), 0);
+    const b = guards.some((g) => g.guard.stop) ? req.power
+      : cards.reduce((s, c) => s + (blocks(c) ? armorValue(c) : c.guard?.defense || 0), 0);
     const take = Math.max(0, req.power - b);
     const darkKill = defElement() === "dark" && (take > 0 || cards.some((c) => c.element === "dark" && !isRing(c)));
     if (darkKill) return { cards, html: cards.length ? `🛡 ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
@@ -1674,7 +1686,7 @@
   function confirmPlay() {
     if (ui.mode !== "target" || !ui.selected) return;
     const self = me();
-    const needs = needsChosenTarget(ui.selected);
+    const needs = needsChosenTarget(ui.selected) && !ui.combo.some((c) => c.makeArea); // Mirage hits everyone
     const t = ui.target != null ? viewPlayer(ui.target) : null;
     if (needs && !isValidTarget(self, ui.selected, t)) return flash("Pick a target first.");
     ui.done({ type: "use", card: ui.selected.uid, target: allowsChosenTarget(ui.selected) ? ui.target : undefined, extras: ui.combo.map((c) => c.uid) });
@@ -2020,7 +2032,7 @@
   // Who the currently selected card would hit.
   function aimedIds(self) {
     if (ui.mode !== "target" || !ui.selected || !self) return [];
-    const k = cardTarget(ui.selected);
+    const k = ui.combo.some((c) => c.makeArea) ? "all_enemies" : cardTarget(ui.selected);
     if (k === "all_enemies") return view.players.filter((p) => p.alive && !sameTeam(self, p)).map((p) => p.id);
     if (k === "all") return view.players.filter((p) => p.alive).map((p) => p.id);
     return ui.target != null ? [ui.target] : [];
@@ -2249,7 +2261,7 @@
       }
       if (!active) return false;
       if (ui.mode === "discard") return !learned && canDiscard(c);
-      if (weaponPicked && ((c.type === "weapon" && c.addon && !learned) || (isBoost(c) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
+      if (weaponPicked && ((c.type === "weapon" && c.addon && !learned) || (isBoost(c) && boostFits(c, ui.selected) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
       return canUse(self, c) && (!c.needsGuardian || view.players.some((t) => isValidTarget(self, c, t)));
     };
     const decorate = (ce, c) => {
