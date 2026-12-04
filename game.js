@@ -111,7 +111,7 @@
   const isAddon = (c) => !!c.addon && (c.type === "weapon" || c.type === "item");
   function canUse(p, c) {
     if (c.type === "armor") return false;
-    if (c.type === "item" && (c.addon || c.freeCast)) return false; // only work alongside something else
+    if (c.type === "item" && (c.addon || c.freeCast || c.saveAt || c.mortarFor)) return false; // work alongside something else / while held
     if (c.type === "spell") return !c.guard && !isBoost(c) && (p.mp >= (c.mpCost || 0) || hasFreeCast(p)) && !hasStatusFlag(p, "blocksSpells");
     return true;
   }
@@ -380,6 +380,13 @@
     log(`${nm(t)} takes <span class="dmg">${amount}</span> damage${reason ? " from " + esc(reason) : ""}.`);
     // Every instance of damage: the owner's guardian may leave.
     if (t.guardian && t.hp > 0 && Math.random() < (C.guardianLeaveChance ?? 0.1)) guardianLeaves(t, "leaves.");
+    // A held life-saver card: used up, and you're back on its HP instead of falling.
+    const saver = t.hp <= 0 && t.hand.find((c) => c.saveAt);
+    if (saver) {
+      removeCard(t, saver); t.hp = saver.saveAt;
+      fx("heal", { target: t.id, amount: saver.saveAt });
+      log(`✨ ${esc(cardName(saver))} shatters and saves ${nm(t)}! (${t.hp} HP)`, "big");
+    }
     if (t.hp <= 0) kill(t, source);
     sync();
   }
@@ -815,6 +822,11 @@
 
   async function useCard(p, card, targets, extras = [], opts = {}) {
     const all = [card, ...extras];
+    // Using the pestle hurts whoever holds its mortar.
+    for (const h of state.players) {
+      const m = h.alive && h.hand.find((c) => c.mortarFor === card.id);
+      if (m) { log(`💥 ${esc(cardName(card))} is used: ${nm(h)}'s ${esc(cardName(m))} cracks!`, "big"); dealDamage(h, 99, null, cardName(m)); }
+    }
     let staffUsed = 0;
     if (!opts.free) { // free = used by a guardian: no MP, nothing learned or drawn
       const staff = isMiracle(card) && p.mp < mpCost(all) && p.hand.find((c) => c.freeCast);

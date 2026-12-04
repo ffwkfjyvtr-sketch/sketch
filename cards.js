@@ -167,6 +167,8 @@ window.EFFECTS = {
 //   (bounces any miracle attack back at the caster).
 // Optional on weapons: lastShot: { power, hit } (if you die with it in hand, it fires
 //   once at whoever killed you, or a random enemy, with that ATK and hit chance).
+// Optional on items (they work while held): saveAt: N (when your HP would hit 0, it's used up and you're
+//   left on N HP); mortarFor: "<card id>" (whenever anyone uses that card, the holder takes 99 damage).
 // Optional on any card: noDiscard: true (can't be discarded or sacrificed; weapons never can),
 //
 //
@@ -668,6 +670,11 @@ window.CARDS = [
     effects: [{ kind: "forget", amount: 2 }], desc: "The target forgets 2 random learned miracles." },
   { id: "cursedbone",   name: "Cursed Bone",  type: "item", target: "self",  weight: 3,  price: 3,
     effects: [{ kind: "fate" }], desc: "A random supernatural event befalls you (a demon may appear)." },
+  // Placeholder names: the user will rename these two.
+  { id: "lifesavercharm", name: "Lifesaver Charm", type: "item", saveAt: 10, noDiscard: true, weight: 2, price: 10,
+    desc: "While held: when your HP would hit 0, it's used up and you're left on 10 HP. Can't be discarded." },
+  { id: "stonemortar",    name: "Stone Mortar",    type: "item", mortarFor: "dangerouspestle", noDiscard: true, weight: 2, price: 1,
+    desc: "While held: whenever anyone uses the Dangerous Pestle, you take 99 damage. Can't be discarded." },
   { id: "potion",    name: "Health Potion",  type: "item", target: "self",  weight: 5, price: 5,
     effects: [{ kind: "heal", amount: 8 }] },
   { id: "crystal",   name: "Mana Crystal",   type: "item", target: "self",  weight: 9,  price: 5,
