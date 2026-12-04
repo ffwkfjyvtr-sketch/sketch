@@ -57,7 +57,9 @@
     if (g.vs === "miracle") return !!opts.magic && !opts.reflected; // deflects miracles
     return false;
   }
-  const comboPower = (main, extras) => [main, ...extras].reduce((s, c) => s + (c.power || 0) + (c.boost || 0), 0);
+  // mp = the MP a Magical Stick (mpPower) turns into ATK.
+  const comboPower = (main, extras, mp = 0) => [main, ...extras].reduce((s, c) => s + (c.power || 0) + (c.boost || 0) + (c.mpPower ? Math.max(0, mp) * c.mpPower : 0), 0);
+  const atkText = (c) => (c.mpPower ? `MP×${c.mpPower}` : `${c.power}`);
   // ---- Element rules (see the Elements notes in cards.js) ----
   const BASIC = ["fire", "water", "wood", "earth"];
   const COUNTER = { fire: "water", water: "fire", wood: "earth", earth: "wood" }; // attack -> armor that blocks it
@@ -71,6 +73,9 @@
   // Element of combined "+" weapons: same is kept, Light + one basic element
   // becomes that element, anything else (incl. Dark + anything) has none.
   function comboElement(main, extras) {
+    // An add-on like Ignition Wand turns the whole attack into its element.
+    const forced = [main, ...extras].find((c) => c.setsElement);
+    if (forced) return forced.setsElement;
     const els = [...new Set([main, ...extras].filter((c) => c.type === "weapon").map((c) => c.element || "none"))];
     if (els.length === 1) return els[0];
     const rest = els.filter((e) => e !== "light");
@@ -459,7 +464,7 @@
     const usable = opts.pierce ? [] : def.hand.filter((c) =>
       deflects(c) || (canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element))));
     // Defensive miracles (from hand or learned) that apply to this attack.
-    const guardsAvail = hasStatusFlag(def, "blocksSpells") ? []
+    const guardsAvail = hasStatusFlag(def, "blocksSpells") || opts.inevitable ? [] // inevitable: not even miracles stop it
       : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts));
     const ans = await ask(def, {
       kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce, weapon: !!opts.weapon,
@@ -741,6 +746,12 @@
       } else p.mp -= mpCost(all);
       for (const x of all) { if (inHand(p, x.uid)) removeCard(p, x); learn(p, x); } // cast miracles are learned
     }
+    // Magical Stick: the MP left after paying for boosts becomes ATK, and it's all used up.
+    const stickMp = p.mp;
+    if (all.some((c) => c.mpPower) && !opts.free) {
+      log(`🔮 ${nm(p)} pours ${stickMp} MP into ${esc(cardName(all.find((c) => c.mpPower)))}!`);
+      p.mp = 0;
+    }
     log(`${nm(p)} uses <b>${TYPE_ICON[card.type]} ${esc(cardName(card))}</b>${extras.length ? " + " + extras.map((x) => esc(cardName(x))).join(" + ") : ""}.`);
     if (needsChosenTarget(card) && hasStatusFlag(p, "misdirect") && targets.some((t) => !sameTeam(p, t))) {
       const pool = state.players.filter((x) => x.alive && x !== p);
@@ -750,21 +761,25 @@
     sync();
     fx("play", {
       player: p.id, targets: targets.map((t) => t.id), cards: state.playing.map(strip),
-      power: card.type === "weapon" ? comboPower(card, extras) : null,
+      power: card.type === "weapon" ? comboPower(card, extras, stickMp) : null,
       element: card.type === "weapon" ? comboElement(card, extras) : null,
     });
     await sleep((C.fxDelay ?? 900) + (state.playing.length - 1) * (C.revealStep ?? 380));
     if (card.type === "weapon") {
-      const power = comboPower(card, extras);
+      const power = comboPower(card, extras, stickMp);
       const element = comboElement(card, extras);
-      const pierce = all.some((c) => c.pierce);
+      const pierce = all.some((c) => c.pierce || c.inevitable);
+      const inevitable = all.some((c) => c.inevitable);
       for (const t of targets) {
         // %ATK weapon: each target is hit only with the card's chance (always, with Dark Cloud).
         if (card.hit != null && !hasStatusFlag(t, "sureHit") && Math.random() >= card.hit) { log(`${nm(t)} avoids it.`); continue; }
-        await attack(p, t, power, element, { pierce, weapon: true });
+        await attack(p, t, power, element, { pierce, inevitable, weapon: true });
         const hit = lastHit, h = card.onHit; // after a reflection, the victim is the attacker
         // Life-stealing weapon: the attacker heals by the damage it dealt (not when it bounced back).
         if (all.some((c) => c.lifesteal) && hit && !hit.reflected && hit.dealt > 0 && p.alive) heal(p, hit.dealt);
+        // Recoil weapon (Evil God's Greatsword): the attacker takes the same damage it dealt.
+        const rc = all.find((c) => c.recoil);
+        if (rc && hit && !hit.reflected && hit.dealt > 0 && p.alive) dealDamage(p, hit.dealt, null, cardName(rc));
         if (h && hit && hit.dealt > 0 && hit.victim.alive && (hasStatusFlag(hit.victim, "sureHit") || Math.random() < (h.chance ?? 1)))
           addStatus(hit.victim, h.status, h.turns);
         else if (h && hit && hit.dealt === 0 && hit.victim.alive) {
@@ -949,12 +964,13 @@
   // =================================================================
   //  AI
   // =================================================================
-  function offenseScore(c, enemyCount = 2) {
+  function offenseScore(c, enemyCount = 2, mp = 0) {
     let s = 0;
-    if (c.type === "weapon") s = c.power + (c.pierce ? 3 : 0) + (c.onHit ? 2 : 0);
+    if (c.type === "weapon") s = (c.power || 0) + (c.mpPower ? mp * c.mpPower : 0) + (c.pierce ? 3 : 0) + (c.onHit ? 2 : 0);
     else for (const e of c.effects || []) s += e.kind === "damage" || e.kind === "drain" ? e.amount : e.kind === "status" ? 4 : 2;
     // Hits every enemy: worth the expected number of hits (enemies × hit chance).
     if (c.lastShot) s -= 5; // bots hold on to it for the last shot
+    if (c.recoil) s -= 6; // it hurts them too, so bots only swing it when there is nothing better
     if (cardTarget(c) === "all_enemies") s *= c.hit != null ? Math.max(1, enemyCount) * c.hit : 1.8;
     return s;
   }
@@ -1016,7 +1032,7 @@
     if (remedy) return use(remedy);
 
     const offensive = usable.filter((c) => cardTarget(c) !== "self" && (!c.needsGuardian || enemies.some((e) => e.guardian)))
-      .sort((a, b) => offenseScore(b, enemies.length) - offenseScore(a, enemies.length));
+      .sort((a, b) => offenseScore(b, enemies.length, p.mp) - offenseScore(a, enemies.length, p.mp));
     if (offensive.length && enemies.length) {
       const card = offensive[0];
       let target = null;
@@ -1814,7 +1830,7 @@
   }
   // The one line shown under a card's picture in your hand.
   function compactStat(c) {
-    if (c.type === "weapon") return (c.addon ? `+${c.power} ATK` : `ATK ${c.power}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "") + (c.defense ? ` · DEF ${c.defense}` : "");
+    if (c.type === "weapon") return (c.addon ? `+${atkText(c)} ATK` : `ATK ${atkText(c)}`) + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "") + (c.defense ? ` · DEF ${c.defense}` : "");
     if (c.type === "armor") return `DEF ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") return (c.boost ? `+${c.boost} ATK · ` : "") + `${c.mpCost || 0} MP` + (c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : "");
     return cardName(c); // items: their name
@@ -1823,7 +1839,7 @@
   function fullTip(c) {
     const ce = cardElement(c);
     const typeLabel = isMiracle(c) ? "Miracle" : c.type[0].toUpperCase() + c.type.slice(1);
-    const stat = c.type === "weapon" ? `${c.addon ? "+" : ""}${c.power} ATK${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit)` : ""}${c.defense ? `, also blocks ${c.defense}` : ""}`
+    const stat = c.type === "weapon" ? `${c.addon ? "+" : ""}${atkText(c)} ATK${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit)` : ""}${c.defense ? `, also blocks ${c.defense}` : ""}`
       : c.type === "armor" ? `${c.defense} DEF${c.magic ? " (also blocks miracles)" : ""}`
       : c.type === "spell" ? `${c.mpCost || 0} MP${c.hit != null ? ` (${Math.round(c.hit * 100)}% to hit each enemy)` : ""}` : "";
     const plain = (h) => String(h).replace(/<[^>]*>/g, "");
@@ -1846,7 +1862,7 @@
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}${c._haze ? " dream-haze" : ""}`);
     const elHtml = ce !== "none" ? elChip(ce) : ""; // no element = colourless, no badge
     let stat = "";
-    if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${c.power}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}${c.defense ? ` 🛡 ${c.defense}` : ""}`;
+    if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${atkText(c)}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}${c.defense ? ` 🛡 ${c.defense}` : ""}`;
     if (c.type === "armor") stat = `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
     if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
@@ -2037,7 +2053,7 @@
         L.append(cardRow([ui.selected, ...ui.combo], false));
         if (ui.selected.type === "weapon") {
           const element = comboElement(ui.selected, ui.combo);
-          L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo)} ${element !== "none" ? elChip(element) : ""}`));
+          L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo, (me()?.mp ?? 0) - mpCost(ui.combo))} ${element !== "none" ? elChip(element) : ""}`));
         }
         if (friends.length) L.append(el("div", "stage-label", `➜ 🎯 ${friends.map((p) => p.id === net.myId ? "you" : nm(p)).join(", ")}`));
       };

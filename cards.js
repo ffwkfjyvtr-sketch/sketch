@@ -144,6 +144,10 @@ window.EFFECTS = {
 //   attack at a random living player, which can be you or an ally).
 // Optional on weapons: freeCast: true (while in hand, a miracle you can't afford can be cast
 //   for free; the card is used up and replaced).
+// Optional on weapons: mpPower: N (adds your MP × N to its ATK, then all your MP is used up).
+// Optional on weapons: inevitable: true (no armor, miracle or reflect can stop it; the defender just takes it).
+// Optional on add-ons: setsElement: "<element>" (the whole attack becomes that element).
+// Optional on weapons: recoil: true (the attacker takes the same damage it dealt).
 // Optional on weapons: lifesteal: true (the attacker heals by the damage dealt).
 // Optional on weapons: reflectVs: "<element>" (when attacked by a weapon of that element,
 //   it can be used to bounce the attack back, like Mirror armor), or reflectVs: "miracle"
@@ -308,6 +312,20 @@ window.CARDS = [
     desc: "When attacked by a miracle: use it to block the miracle completely." },
   { id: "combattop", name: "Combat Top", type: "weapon", power: 13, element: "none", weight: 1, price: 10, addon: true },
   { id: "wildflail", name: "Wild Flail", type: "weapon", power: 14, element: "none", weight: 2, price: 5 },
+  { id: "ironmace", name: "Iron Mace", type: "weapon", power: 15, element: "none", weight: 2, price: 5 },
+  { id: "evilgodsgreatsword", name: "Evil God's Greatsword", type: "weapon", power: 14, element: "none", recoil: true, weight: 2, price: 1,
+    desc: "You take the same damage you deal." },
+  { id: "angelaxe", name: "Angel Axe", type: "weapon", power: 15, element: "none", blockVs: "miracle", weight: 1, price: 15,
+    desc: "When attacked by a miracle: use it to block the miracle completely." },
+  { id: "angelbow", name: "Angel Bow", type: "weapon", power: 15, element: "none", addon: true, blockVs: "miracle", weight: 1, price: 15,
+    desc: "When attacked by a miracle: use it to block the miracle completely." },
+  { id: "magicalstick", name: "Magical Stick", type: "weapon", power: 0, mpPower: 2, element: "none", weight: 2, price: 10,
+    desc: "ATK = your MP × 2. Uses up all your MP." },
+  { id: "whip", name: "Whip", type: "weapon", power: 2, element: "none", inevitable: true, weight: 4, price: 1,
+    desc: "Can't be blocked, stopped or reflected. It is inevitable." },
+  { id: "hotknife", name: "Hot Knife", type: "weapon", power: 2, element: "fire", weight: 6, price: 2 },
+  { id: "ignitionwand", name: "Ignition Wand", type: "weapon", power: 2, element: "fire", addon: true, setsElement: "fire", weight: 2, price: 15,
+    desc: "Turns the whole attack into 🔥 Fire." },
 
   // ----- Armor -----
   { id: "buckler",   name: "Wooden Shield",  type: "armor", defense: 3, element: "none",  weight: 8, price: 3 },
