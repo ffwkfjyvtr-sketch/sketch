@@ -107,9 +107,12 @@
   }
   // Spirit Staff (freeCast) in hand: a miracle you can't afford can be cast for free, using up the staff.
   const hasFreeCast = (p) => (p.hand || []).some((c) => c.freeCast);
+  // Add-ons: weapon add-ons, and items like Power Powder that only add ATK to a weapon attack.
+  const isAddon = (c) => !!c.addon && (c.type === "weapon" || c.type === "item");
   function canUse(p, c) {
     if (c.type === "armor") return false;
-    if (c.type === "spell") return !c.guard && !c.boost && (p.mp >= (c.mpCost || 0) || hasFreeCast(p)) && !hasStatusFlag(p, "blocksSpells");
+    if (c.type === "item" && (c.addon || c.freeCast)) return false; // only work alongside something else
+    if (c.type === "spell") return !c.guard && !isBoost(c) && (p.mp >= (c.mpCost || 0) || hasFreeCast(p)) && !hasStatusFlag(p, "blocksSpells");
     return true;
   }
   function armorValue(a) { return a.defense || 0; }
@@ -153,6 +156,7 @@
       case "damage": return `Deal ${e.amount}${ei} damage`;
       case "drain": return `Drain ${e.amount}${ei} HP`;
       case "heal": return `Heal ${e.amount}`;
+      case "gamble": return `50%: heal ${e.heal}, 50%: ${e.damage} damage`;
       case "mp": return `+${e.amount} MP`;
       case "gold": return `+${e.amount} gold`;
       case "draw": return `Draw ${e.amount}`;
@@ -777,6 +781,24 @@
     lastHit: () => lastHit, // result of the latest attack (see attack())
     attack, dealDamage, heal, gainMP, gainGold, addStatus, cleanse, infect, worsen, log,
     draw: (p, n) => { give(p, n); log(`${nm(p)} draws ${n}.`); },
+    // Night-Sky Broom: the target throws away n random cards from their hand.
+    discardRandom: (t, n) => {
+      if (!t.alive) return;
+      const gone = [];
+      for (let i = 0; i < n && t.hand.length; i++) gone.push(t.hand.splice(Math.floor(Math.random() * t.hand.length), 1)[0]);
+      log(gone.length ? `${nm(t)} drops ${gone.map((c) => esc(cardName(c))).join(", ")}.` : `${nm(t)} has nothing to drop.`);
+      sync();
+    },
+    // Goddess Soap: the target forgets n random learned miracles.
+    forget: (t, n) => {
+      if (!t.alive) return;
+      const gone = [];
+      for (let i = 0; i < n && t.miracles.length; i++) gone.push(t.miracles.splice(Math.floor(Math.random() * t.miracles.length), 1)[0]);
+      log(gone.length ? `${nm(t)} forgets ${gone.map((c) => esc(cardName(c))).join(", ")}.` : `${nm(t)} has no miracles to forget.`);
+      sync();
+    },
+    // String of Fate: a random supernatural event (one of the demons) befalls the target.
+    fate: async (t) => { const d = rollDemon() || pick(DEMONS); if (t.alive) await resolveDemon(t, d); },
     players: () => state.players,
   };
 
@@ -907,7 +929,7 @@
         for (const u of a.extras) {
           const c = findCard(p, u);
           if (!c || seen.has(u)) continue;
-          if (c.type === "weapon" && c.addon && inHand(p, u)) { seen.add(u); extras.push(c); }
+          if (isAddon(c) && inHand(p, u)) { seen.add(u); extras.push(c); }
           else if (isBoost(c) && boostFits(c, card) && mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells")) { seen.add(u); extras.push(c); mp -= c.mpCost || 0; }
         }
       }
@@ -1107,7 +1129,7 @@
         if (card.needsGuardian) target = pick(enemies.filter((e) => e.guardian));
       }
       const extras = card.type === "weapon"
-        ? p.hand.filter((c) => c.type === "weapon" && c.addon && c.uid !== card.uid && Math.random() < 0.6)
+        ? p.hand.filter((c) => isAddon(c) && c.uid !== card.uid && Math.random() < 0.6)
         : [];
       if (card.type === "weapon") {
         let mp = p.mp;
@@ -1608,7 +1630,7 @@
       return renderGame();
     }
     if (ui.mode === "target" && ui.selected?.uid === card.uid) { ui.mode = "pick"; ui.selected = null; ui.combo = []; ui.target = null; return renderGame(); }
-    if (ui.mode === "target" && ui.selected?.type === "weapon" && ((card.type === "weapon" && card.addon) || isBoost(card))) {
+    if (ui.mode === "target" && ui.selected?.type === "weapon" && (isAddon(card) || isBoost(card))) {
       const i = ui.combo.findIndex((c) => c.uid === card.uid);
       if (i >= 0) ui.combo.splice(i, 1);
       else if (isBoost(card) && !boostFits(card, ui.selected)) return flash(); // Aura / Mirage: single-target weapons only
@@ -2261,7 +2283,7 @@
       }
       if (!active) return false;
       if (ui.mode === "discard") return !learned && canDiscard(c);
-      if (weaponPicked && ((c.type === "weapon" && c.addon && !learned) || (isBoost(c) && boostFits(c, ui.selected) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
+      if (weaponPicked && ((isAddon(c) && !learned) || (isBoost(c) && boostFits(c, ui.selected) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
       return canUse(self, c) && (!c.needsGuardian || view.players.some((t) => isValidTarget(self, c, t)));
     };
     const decorate = (ce, c) => {
