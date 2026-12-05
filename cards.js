@@ -17,7 +17,13 @@ window.GAME_CONFIG = {
   // Relay servers for online play, for when two players' networks can't connect directly
   // (strict routers, mobile hotspots). Without one, those players can't play together.
   // Format: { urls: "turn:host:port", username: "...", credential: "..." }
-  turnServers: [],
+  // Metered relay (dashboard.metered.ca, app "sketch-game", credential "sketch-game").
+  turnServers: [
+    { urls: "turn:global.relay.metered.ca:80", username: "f72daeaf1c83dc1857a16d48", credential: "ddYyS5S/rHwo7p0n" },
+    { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "f72daeaf1c83dc1857a16d48", credential: "ddYyS5S/rHwo7p0n" },
+    { urls: "turn:global.relay.metered.ca:443", username: "f72daeaf1c83dc1857a16d48", credential: "ddYyS5S/rHwo7p0n" },
+    { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "f72daeaf1c83dc1857a16d48", credential: "ddYyS5S/rHwo7p0n" },
+  ],
   turnSeconds: 60,       // time for each decision (your turn, defending, pop-ups); when it runs out the safe default is picked
   drawPerUsedCard: 1,    // base rule: every card you use (incl. +ATK cards and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
