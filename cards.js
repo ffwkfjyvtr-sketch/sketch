@@ -14,6 +14,7 @@ window.GAME_CONFIG = {
   mpRegen: 0,            // MP gained at the start of each of your turns (0 = MP only comes from cards)
   startGold: 20,
   startHand: 7,          // cards dealt at the start
+  turnSeconds: 60,       // time for each decision (your turn, defending, pop-ups); when it runs out the safe default is picked
   drawPerUsedCard: 1,    // base rule: every card you use (incl. +ATK cards and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
   maxHand: 16,           // most cards a player can hold; no card is received past this

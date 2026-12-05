@@ -535,6 +535,7 @@
       kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce, weapon: !!opts.weapon,
       reflected: !!opts.reflected, counter: !!opts.counter, bounced: !!opts.bounced, cards: atkCards, usable: [...usable, ...guardsAvail].map((c) => c.uid),
       oneDefense: hasStatusFlag(def, "oneDefense"),
+      guardian: opts.guardian || null, // the attack comes from this guardian of the attacker
       guards: guardsAvail.map((c) => c.uid),
     });
     let picked = [...new Set(Array.isArray(ans?.armor) ? ans.armor : [])];
@@ -801,10 +802,13 @@
       : kind === "other" ? (() => { const o = state.players.filter((x) => x.alive && x !== owner); return o.length ? [pick(o)] : []; })()
       : [owner];
     const card = {
-      id: "guardian-move", name: move.name, type: "guardian", element: move.element ?? g.element ?? "none",
-      power: move.attack ?? null, art: g.icon, desc: move.desc || "", uid: ++uid,
+      id: "guardian-move", artId: "guardian_" + owner.guardian, name: move.name, type: "guardian", element: move.element ?? g.element ?? "none",
+      power: move.attack ?? null, moveHit: move.hit, art: g.icon, uid: ++uid, // moveHit: shown only
+      desc: move.desc || (move.effects || []).map(describeEffect).join(", "),
     };
-    fx("play", { player: owner.id, targets: targets.map((t) => t.id), cards: [strip(card)], power: card.power, element: card.element });
+    // guardian: the battlefield names the guardian (not its owner) as the one making the move.
+    fx("play", { player: owner.id, targets: targets.map((t) => t.id), cards: [strip(card)], power: card.power, element: card.element,
+      guardian: owner.guardian, guardianAttack: !!move.attack });
     await sleep(C.fxDelay ?? 900);
     for (const t of targets) {
       if (!t.alive || !owner.alive) continue;
@@ -812,7 +816,7 @@
       let dealt = 0, by = owner, to = t;
       // Attacks go through the normal defend step: armor, element rules, reflection (a reflected move hits the owner).
       if (move.attack) {
-        await attack(owner, t, move.attack, card.element, { weapon: true, cards: [strip(card)] });
+        await attack(owner, t, move.attack, card.element, { weapon: true, cards: [strip(card)], guardian: owner.guardian });
         dealt = lastHit?.dealt || 0;
         if (lastHit?.reflected) { by = lastHit.source; to = lastHit.victim; } // the rest of the move follows the reflection
       }
@@ -985,7 +989,7 @@
   // Validate and carry out a player's chosen action.
   async function doAction(p, a) {
     const pray = () => { give(p, 1); log(`🙏 ${nm(p)} prays and receives a card.`); };
-    if (a?.type === "timeout") return log(`⏰ ${nm(p)} ran out of time.`); // the 30-second turn timer ran out
+    if (a?.type === "timeout") return log(`⏰ ${nm(p)} ran out of time.`); // the turn timer (turnSeconds) ran out
     if (a?.type === "pray" && hasAttackOption(p, state.players)) return log(`${nm(p)} can't pray while they can still attack.`);
     if (!a || typeof a !== "object" || a.type === "pray") return pray();
     if (a.type === "discard") {
@@ -1633,7 +1637,7 @@
   // =================================================================
   //  UI: requests from the engine (turn / defend / pop-ups)
   // =================================================================
-  // ---- Turn timer: every decision (your turn, defending, pop-ups) has 30 seconds. ----
+  // ---- Turn timer: every decision (your turn, defending, pop-ups) has turnSeconds (60). ----
   // With 5 seconds left the countdown sound plays; at 0 the safe default is sent for you.
   const TURN_SECONDS = C.turnSeconds ?? 30;
   const timer = { id: null, end: 0, warned: false };
@@ -2270,9 +2274,11 @@
     if (c.type === "weapon") { main = (c.addon ? `+${atkText(c)} ATK` : `ATK ${atkText(c)}`) + pct; if (c.defense) extra.push(`DEF ${c.defense}`); }
     if (c.type === "spell") extra.unshift(`🔷 ${c.mpCost || 0} MP`);
     if (c.type === "item") main = "";
+    // A guardian's move: its attack and hit chance, or nothing for a move without an attack.
+    if (c.type === "guardian") main = c.power ? `ATK ${c.power}${c.moveHit != null ? ` · ${Math.round(c.moveHit * 100)}%` : ""}` : "";
     const text = c.shortDesc ? esc(c.shortDesc) : cardEffectsText(c);
     const desc = [extra.join(" · "), text].filter(Boolean).join(extra.length && text ? " · " : "");
-    const price = isMiracle(c) ? "" : `<span class="sprice" title="Price">$${priceOf(c)}</span>`;
+    const price = isMiracle(c) || c.type === "guardian" ? "" : `<span class="sprice" title="Price">$${priceOf(c)}</span>`;
     d.innerHTML = `
       <div class="sart">${art}${ce !== "none" ? `<span class="el-badge" title="${esc(ELEMENTS[ce]?.label || ce)}">${ELEMENTS[ce]?.icon || ""}</span>` : ""}</div>
       <div class="sbody">
@@ -2304,12 +2310,26 @@
         ? window.renderCardArt(c) : `<span class="emoji-art">${esc(cardArt(c))}</span>`}</span>`).join("")}</div>`;
   }
 
-  // The guardian attached to a player (hover to see its moves).
+  // A guardian shown as a card (its painting, name and moves), for the detail panel.
+  function guardianCard(gid) {
+    const g = (window.GUARDIANS || {})[gid];
+    if (!g) return null;
+    const moves = (g.moves || []).map((m) => m.name + (m.attack ? ` (ATK ${m.attack}${m.hit != null ? `, ${Math.round(m.hit * 100)}%` : ""})` : "")).join(" · ");
+    return { id: "guardian-" + gid, artId: "guardian_" + gid, name: g.name, type: "guardian", element: g.element || "none", art: g.icon, desc: moves };
+  }
+
+  // "Syl's 🦊 Cinder Fox" (HTML), for things a guardian does on its owner's behalf.
+  function guardianOf(owner, gid) {
+    const g = (window.GUARDIANS || {})[gid];
+    return `${owner ? nm(owner) : "Someone"}'s <span class="from-guardian">${g ? g.icon + " " + esc(g.name) : "guardian"}</span>`;
+  }
+
+  // The guardian attached to a player: a small painting and its name (hover for the full card).
   function guardianRow(p) {
-    const g = p.guardian && (window.GUARDIANS || {})[p.guardian];
-    if (!g) return "";
-    const tip = (g.moves || []).map((m) => m.name + (m.attack ? ` (ATK ${m.attack}${m.hit != null ? `, ${Math.round(m.hit * 100)}%` : ""})` : "")).join(" · ");
-    return `<div class="prow guardian-row" data-tip="${esc(tip)}">${g.icon} ${esc(g.name)}</div>`;
+    const c = p.guardian && guardianCard(p.guardian);
+    if (!c) return "";
+    const pic = window.renderCardArt ? `<span class="g-pic">${window.renderCardArt(c)}</span>` : esc(c.art);
+    return `<div class="prow guardian-row">${pic}<span>${esc(c.name)}</span></div>`;
   }
 
   function renderPlayers(self) {
@@ -2361,6 +2381,9 @@
         </div>`}
         ${statuses ? `<div class="prow">${statuses}</div>` : ""}
         ${guardianRow(p)}`;
+      // Hover the guardian to see it as a card in the detail panel.
+      const gRow = d.querySelector(".guardian-row");
+      if (gRow) { gRow.onmouseenter = () => showCardDetail(guardianCard(p.guardian)); gRow.onmouseleave = () => showCardDetail(null); }
       // Hover a learned miracle to see its card in the detail panel.
       d.querySelectorAll(".mini-mir").forEach((ch) => {
         const c = (p.miracles || []).find((m) => String(m.uid) === ch.dataset.uid);
@@ -2465,7 +2488,9 @@
       const att = viewPlayer(req.attacker);
       rKey = `inc:${seq}`;
       rBuild = () => {
-        R.append(el("div", "stage-label", req.bounced ? "A bounced miracle flies at you!" : `${att ? nm(att) : "Someone"} ${req.reflected ? "reflects it back at you!" : req.counter ? "strikes back at you!" : "attacks you!"}`));
+        R.append(el("div", "stage-label", req.bounced ? "A bounced miracle flies at you!"
+          : req.guardian && !req.reflected ? `${guardianOf(att, req.guardian)} attacks you!`
+          : `${att ? nm(att) : "Someone"} ${req.reflected ? "reflects it back at you!" : req.counter ? "strikes back at you!" : "attacks you!"}`));
         const seen = lastPlay && lastPlay.shown && lastPlay.player === req.attacker && !req.reflected;
         if (req.cards?.length) R.append(cardRow(req.cards, !seen));
         R.append(el("div", "stage-total", `⚔ ${req.power} ${req.element !== "none" ? elChip(req.element) : ""}`));
@@ -2523,7 +2548,9 @@
       const otherSide = targets.filter((t) => mine(t.id) !== mine(lastPlay.player));
       const aKey = `play:${lastPlay.seq}:${JSON.stringify(sameSide.map((t) => lastPlay.defense[t.id] || null))}`;
       const aBuild = () => {
-        A.append(el("div", "stage-label", `${who ? nm(who) : "?"} ${lastPlay.label ? esc(lastPlay.label) : "plays"}`));
+        A.append(el("div", "stage-label", lastPlay.guardian
+          ? `${guardianOf(who, lastPlay.guardian)} ${lastPlay.guardianAttack ? "attacks" : "uses"}`
+          : `${who ? nm(who) : "?"} ${lastPlay.label ? esc(lastPlay.label) : "plays"}`));
         // Reveal one by one only the first time, and not for your own cards.
         const fresh = lastPlay.player !== net.myId && !lastPlay.shown;
         lastPlay.shown = true;
@@ -2723,7 +2750,8 @@
     const cur = viewPlayer(view.current);
     if (defending) {
       const att = viewPlayer(ui.defend.req.attacker);
-      hint.textContent = `${att ? att.name : "Someone"} attacks you`;
+      const gd = ui.defend.req.guardian && !ui.defend.req.reflected && (window.GUARDIANS || {})[ui.defend.req.guardian];
+      hint.textContent = `${att ? att.name : "Someone"}${gd ? `'s ${gd.icon} ${gd.name}` : ""} attacks you`;
       const go = el("button", "btn", ui.defend.chosen.size ? "🛡 Block" : "Accept");
       go.onclick = confirmDefend;
       ctr.append(go);

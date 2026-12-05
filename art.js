@@ -565,8 +565,9 @@
   // Share the kit so the art-*.js files can add paintings (they fill in S by card id).
   window.ART = { S, BG, O, T, sky, glow, disc, stars, rays, id, ink, rng, hash, club, devil, MOUNTAINS, HILLS, WAVES, DUNES, TREES, ELEMENT_BG };
   window.renderCardArt = function (card) {
-    const s = hash(card.id || card.name);
-    const scene = (S[card.id] || ((sd) => autoScene(card, sd)))(s);
+    const key = card.artId || card.id; // artId: borrow another painting (guardian moves use their guardian's)
+    const s = hash(key || card.name);
+    const scene = (S[key] || ((sd) => autoScene(card, sd)))(s);
     return `<svg viewBox="0 0 100 80" preserveAspectRatio="xMidYMid slice" class="painting">
       <g filter="url(#rb-paint)">${scene}</g>
       <rect width="100" height="80" filter="url(#rb-grain)"/>

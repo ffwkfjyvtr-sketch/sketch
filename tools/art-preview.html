@@ -11,7 +11,7 @@
 </style></head>
 <body>
 <!-- Every card's painting in a grid. Open it straight from the folder (file://).
-     ?type=weapon|armor|spell|item filters, ?from=N&n=M shows a slice. Red outline = no custom scene yet. -->
+     ?type=weapon|armor|spell|item|guardian filters, ?from=N&n=M shows a slice. Red outline = no custom scene yet. -->
 <div id="err"></div><div id="grid"></div>
 <script>window.onerror = (m, f, l) => { document.getElementById("err").textContent += m + " @" + f + ":" + l + "\n"; };</script>
 <script src="../cards.js"></script>
@@ -20,9 +20,12 @@
 <script src="../art-weapons.js"></script>
 <script src="../art-armor.js"></script>
 <script src="../art-magic.js"></script>
+<script src="../art-guardians.js"></script>
 <script>
   const Q = new URLSearchParams(location.search);
-  let list = window.CARDS.filter((c) => !Q.get("type") || c.type === Q.get("type"));
+  // Guardians are listed after the cards, as type "guardian" (their paintings are keyed guardian_<id>).
+  const guardians = Object.entries(window.GUARDIANS || {}).map(([id, g]) => ({ id: "guardian_" + id, name: g.name, type: "guardian", element: g.element }));
+  let list = [...window.CARDS, ...guardians].filter((c) => !Q.get("type") || c.type === Q.get("type"));
   const from = +(Q.get("from") || 0), n = +(Q.get("n") || 999);
   list = list.slice(from, from + n);
   if (Q.get("cols")) document.documentElement.style.setProperty("--cols", Q.get("cols"));
