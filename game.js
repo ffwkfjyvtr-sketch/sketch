@@ -1012,6 +1012,13 @@
           if (lastHit?.reflected) { by = lastHit.source; t = lastHit.victim; }
         }
       }
+      // Used on yourself or a teammate (Health Potion, Smile Shell...): nobody had to answer it,
+      // so keep it on the battlefield with what it did, long enough for everyone to see.
+      if (targets.every((t) => t === p || sameTeam(p, t))) {
+        fx("result", { text: effectText(card) });
+        sync();
+        await sleep(C.selfShowTime ?? 1800);
+      }
     }
     state.playing = null;
     if (!opts.free) replaceUsed(p, 1 + extras.length + staffUsed);
@@ -2069,6 +2076,10 @@
         renderStage();
         flyBetween(playerEls.get(d.player), (stageSides().mine(d.player) || !me() ? $("#stage-left") : $("#stage-right")), "🃏", "projectile", 380);
         break;
+      case "result":
+        // What a card used on yourself / a teammate did, under the card.
+        if (lastPlay) { lastPlay.result = d.text; renderStage(); }
+        break;
       case "demon": {
         const dm = DEMONS.find((x) => x.id === d.demon);
         if (!dm) break;
@@ -2626,7 +2637,7 @@
       const targets = (lastPlay.targets || []).map(viewPlayer).filter(Boolean);
       const sameSide = targets.filter((t) => t.id !== lastPlay.player && mine(t.id) === mine(lastPlay.player));
       const otherSide = targets.filter((t) => mine(t.id) !== mine(lastPlay.player));
-      const aKey = `play:${lastPlay.seq}:${JSON.stringify(sameSide.map((t) => lastPlay.defense[t.id] || null))}`;
+      const aKey = `play:${lastPlay.seq}:${lastPlay.result || ""}:${JSON.stringify(sameSide.map((t) => lastPlay.defense[t.id] || null))}`;
       const aBuild = () => {
         A.append(el("div", "stage-label", lastPlay.guardian
           ? `${guardianOf(who, lastPlay.guardian)} ${lastPlay.guardianAttack ? "attacks" : "uses"}`
@@ -2644,6 +2655,7 @@
           A.append(total);
         }
         if (sameSide.length) A.append(el("div", "stage-label", `➜ ${sameSide.map(nm).join(", ")}`));
+        if (lastPlay.result) A.append(el("div", "stage-total", `➜ ${esc(lastPlay.result)}`));
       };
       const dKey = `play:${lastPlay.seq}:${JSON.stringify(otherSide.map((t) => lastPlay.defense[t.id] || null))}`;
       const dBuild = () => {

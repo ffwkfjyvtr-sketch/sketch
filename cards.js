@@ -735,3 +735,6 @@ window.CARDS = [
   { id: "antidote",  name: "Antidote",       type: "item", target: "self",  weight: 2,  price: 3,
     effects: [{ kind: "cleanse", status: "poison" }], desc: "Cure poison." },
 ];
+// Taken out of the game for now (kept here to bring back later): the poison cards.
+const DISABLED_CARDS = ["fang", "plague", "antidote"];
+window.CARDS = window.CARDS.filter((c) => !DISABLED_CARDS.includes(c.id));
