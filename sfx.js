@@ -395,5 +395,28 @@
     } catch (e) { /* ignore */ }
   }
 
-  window.SFX = { play, cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, reflectSound, bounceSound, landSound, whiffSound, darkSound, setVolume };
+  // BOMBA: a sharp crack, a huge low thump dropping in pitch, and a long rumbling roar that fades out.
+  function boomSound() {
+    if (volume <= 0) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime;
+    burst(a, t, "highpass", 900, 0.7, 1.0, 0.05);                 // the crack
+    // the thump
+    const o = a.createOscillator(); o.type = "sine";
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.9);
+    const og = a.createGain();
+    og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(1.0, t + 0.02);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+    o.connect(og).connect(master); o.start(t); o.stop(t + 1.25);
+    // the roar: looping noise through a lowpass that closes down
+    const src = a.createBufferSource(); src.buffer = noise; src.loop = true;
+    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 0.8;
+    lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(120, t + 2.6);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+    src.connect(lp).connect(g).connect(master); src.start(t); src.stop(t + 3.05);
+  }
+
+  window.SFX = { play, boomSound, cardSound, buttonSound, hitSound, gongSound, sirenSound, laughSound, sighSound, reflectSound, bounceSound, landSound, whiffSound, darkSound, setVolume };
 })();

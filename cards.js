@@ -586,7 +586,7 @@ window.CARDS = [
     effects: [{ kind: "drain", amount: 5, element: "none" }] },
   { id: "plague",    name: "Plague",         type: "spell", mpCost: 3, target: "enemy",       weight: 3, price: 6,
     effects: [{ kind: "status", status: "poison", turns: 3 }] },
-  { id: "hex",       name: "Hex",            type: "spell", mpCost: 3, target: "enemy",       weight: 3, price: 5,
+  { id: "hex",       name: "Hex",            type: "spell", mpCost: 10, target: "enemy",       weight: 3, price: 5,
     effects: [{ kind: "status", status: "curse", turns: 3 }] },
   { id: "nova",      name: "Holy Nova",      type: "spell", mpCost: 8, target: "all_enemies", hit: 0.5, weight: 1, price: 14,
     effects: [{ kind: "damage", amount: 8, element: "light" }] },

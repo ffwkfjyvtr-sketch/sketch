@@ -1104,9 +1104,13 @@
     for (const b of p.hand.filter((x) => x.explodeChance)) {
       if (Math.random() < b.explodeChance) {
         removeCard(p, b);
-        fx("status", { target: p.id, icon: "💥" });
+        sync();
+        fx("bomba", { target: p.id, name: b.name });           // the big explosion, on every screen
+        await sleep(C.bombaShowTime ?? 1400);                  // let the fireball hit before the damage
         log(`💣 ${nm(p)}'s ${esc(b.name)} explodes!`, "big");
         dealDamage(p, b.explodeDamage ?? 1000, null, b.name);
+        sync();
+        await sleep(C.bombaAfterTime ?? 1600);
         if (!p.alive) return;
       }
     }
@@ -2117,6 +2121,29 @@
           renderStage();
         }
         break;
+      case "bomba": {
+        // BOMBA goes off: flash, fireball from the holder's box, shockwaves, sparks, screen shake, a deep boom.
+        try { window.SFX?.boomSound(); } catch (e) {}
+        const who = viewPlayer(d.target);
+        const box = playerEls.get(d.target)?.getBoundingClientRect();
+        const x = box ? box.left + box.width / 2 : innerWidth / 2, y = box ? box.top + box.height / 2 : innerHeight / 2;
+        document.getElementById("boom-fx")?.remove();
+        const ov = el("div", "", "");
+        ov.id = "boom-fx";
+        ov.style.setProperty("--bx", x + "px"); ov.style.setProperty("--by", y + "px");
+        let sparks = "";
+        for (let i = 0; i < 26; i++) {
+          const ang = Math.random() * Math.PI * 2, dist = 160 + Math.random() * 380;
+          sparks += `<i class="boom-spark" style="--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px;--d:${(0.7 + Math.random() * 0.7).toFixed(2)}s;--s:${(6 + Math.random() * 10).toFixed(0)}px"></i>`;
+        }
+        ov.innerHTML = `<div class="boom-flash"></div><div class="boom-ball"></div><div class="boom-ring"></div><div class="boom-ring r2"></div>
+          ${sparks}<div class="boom-smoke"></div>
+          <div class="boom-text"><div class="boom-title">💥 BOMBA! 💥</div><div class="boom-sub">${who ? nm(who) : "Someone"} blew up!</div></div>`;
+        document.body.appendChild(ov);
+        const pg = document.getElementById("page"); pg?.classList.remove("boom-shake"); void pg?.offsetWidth; pg?.classList.add("boom-shake");
+        setTimeout(() => { ov.remove(); pg?.classList.remove("boom-shake"); }, 3400);
+        break;
+      }
       case "darkko": {
         // Dark K.O.: an ominous sound and darkness creeping over the whole screen for a few seconds.
         sfx("damage_dark");
