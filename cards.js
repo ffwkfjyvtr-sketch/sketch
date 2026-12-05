@@ -104,6 +104,8 @@ window.EFFECTS = {
   gamble:     (api, u, t, e) => (Math.random() < 0.5 ? api.heal(t, e.heal) : api.dealDamage(t, e.damage, u, "a gamble gone wrong")),
   mp:         (api, u, t, e) => api.gainMP(t, e.amount),
   gold:       (api, u, t, e) => api.gainGold(t, e.amount),
+  // loseGold: the target loses a percent of their gold, rounded up ({ kind: "loseGold", percent: 90 })
+  loseGold:   (api, u, t, e) => { const g = Math.ceil(t.gold * (e.percent ?? 100) / 100); if (g > 0) api.sound("losing_money"); t.gold -= g; api.log(`${t.name} loses ${g} gold.`); },
   draw:       (api, u, t, e) => api.draw(t, e.amount),
   status:     (api, u, t, e) => api.addStatus(t, e.status, e.turns),
   cleanse:    (api, u, t, e) => api.cleanse(t, e.status), // no e.status = remove all
@@ -214,6 +216,7 @@ window.EFFECTS = {
 // A move:  name, and any of
 //   target: "enemy" (random enemy, default for attacks) | "all_enemies" | "owner" (default otherwise)
 //           | "ally" (random teammate, incl. the owner) | "all" (everyone)
+//           | "other" (a random player who isn't the owner, ally or enemy)
 //   attack: N          an attack (goes through armor / element rules / reflection like a weapon)
 //   element: "fire"... the attack's element (default: the guardian's element)
 //   hit: 0..1          chance to hit each target (Dark Cloud makes it certain)
@@ -231,6 +234,13 @@ window.GUARDIANS = {
     { name: "Ember Rain", attack: 2, target: "all_enemies", hit: 0.5 },
     { name: "Warm Glow",  target: "owner", effects: [{ kind: "heal", amount: 5 }] },
     { name: "Wildfire",   attack: 6, target: "all_enemies", hit: 0.25 },
+  ] },
+  mrelio: { name: "Mr Elio", icon: "🤓", element: "none", moves: [ // governs Money
+    { name: "Money",         target: "owner", effects: [{ kind: "gold", amount: 10 }] },
+    { name: "Bribe",         target: "enemy", effects: [{ kind: "gold", amount: 10 }] },
+    { name: "Money Shower",  target: "all",   effects: [{ kind: "gold", amount: 5 }] },
+    { name: "Levy",          target: "other", effects: [{ kind: "steal_gold", amount: 8 }] },
+    { name: "Inflation",     target: "all",   effects: [{ kind: "loseGold", percent: 90 }] },
   ] },
 };
 

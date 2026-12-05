@@ -166,6 +166,7 @@
       case "gamble": return `50%: heal ${e.heal}, 50%: ${e.damage} damage`;
       case "mp": return `+${e.amount} MP`;
       case "gold": return `+${e.amount} gold`;
+      case "loseGold": return `Lose ${e.percent ?? 100}% of gold`;
       case "draw": return `Draw ${e.amount}`;
       case "status": return STATUSES[e.status]?.good ? `${STATUSES[e.status].label} (${e.turns})` : `${STATUSES[e.status]?.label || e.status} (until cured)`;
       case "cleanse": return e.status ? `Cure ${STATUSES[e.status]?.label || e.status}` : "Cleanse all";
@@ -797,6 +798,7 @@
       : kind === "all_enemies" ? enemies
       : kind === "all" ? state.players.filter((x) => x.alive)
       : kind === "ally" ? [pick(team)]
+      : kind === "other" ? (() => { const o = state.players.filter((x) => x.alive && x !== owner); return o.length ? [pick(o)] : []; })()
       : [owner];
     const card = {
       id: "guardian-move", name: move.name, type: "guardian", element: move.element ?? g.element ?? "none",
