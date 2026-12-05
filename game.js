@@ -2128,20 +2128,29 @@
 
   // "← Leave match": ask first, then go back to the start screen. Uses the info
   // window so it never replaces a pending attack/defend prompt in the game modal.
+  // Leave the match or lobby and go back to the main menu (asks first).
   function confirmLeave() {
-    const box = openInfo("Leave match");
+    const inLobby = !$("#lobby-screen").classList.contains("hidden");
+    const box = openInfo(inLobby ? "Leave room" : "Leave match");
     const host = net.role === "host";
     const leave = el("button", "btn big", "Leave");
-    leave.onclick = () => { clearSession(); location.reload(); };
+    leave.onclick = () => { clearSession(); location.reload(); }; // a fresh page is the main menu
     const stay = el("button", "btn", "Stay");
     stay.onclick = closeInfo;
     const btns = el("div", "leave-btns");
     btns.append(stay, leave);
-    box.append(el("div", "modal-title", "Leave this match?"),
-      el("div", "modal-sub", host
-        ? "You're the host, so the match ends for everyone."
+    box.append(el("div", "modal-title", inLobby ? "Leave this room?" : "Leave this match?"),
+      el("div", "modal-sub", inLobby
+        ? (host ? "You're the host, so the room closes for everyone." : "You'll go back to the main menu. You can join again with the room code.")
+        : host ? "You're the host, so the match ends for everyone."
         : "A bot takes over your seat, and you can't come back to this match."),
       btns);
+  }
+  // Home: back to the main menu from anywhere (leaving a room or match asks first).
+  function goHome() {
+    closeInfo();
+    if (!$("#start-screen").classList.contains("hidden")) return window.scrollTo(0, 0); // already there
+    confirmLeave();
   }
 
   function hideModal() { $("#modal").classList.add("hidden"); }
@@ -2979,7 +2988,7 @@
   for (const b of document.querySelectorAll(".chat-tab")) b.onclick = () => { chat.room = b.dataset.room; renderChat(); $("#chat-input").focus(); };
   $("#copy-code").onclick = () => { if (net.code) navigator.clipboard?.writeText(net.code); };
   const link = (id, fn) => { $(id).onclick = (e) => { e.preventDefault(); fn(); }; };
-  link("#nav-home", () => window.scrollTo(0, 0));
+  link("#nav-home", goHome);
   $("#version").textContent = "v" + VERSION;
   link("#nav-rules", showRules);
   link("#nav-cards", showCardList);
