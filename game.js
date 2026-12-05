@@ -60,8 +60,9 @@
   // Does a defensive miracle apply to this attack?
   function guardApplies(g, element, opts) {
     if (opts.pierce) return false;
-    if (g.vs === "none") return element === "none";              // blocks no-attribute attacks
-    if (g.vs === "none_weapon") return element === "none" && !opts.magic; // Wall: no-attribute, not a miracle
+    const ne = element === "none" || element === "dark";          // Dark is defended like no element
+    if (g.vs === "none") return ne;                               // blocks no-attribute (and Dark) attacks
+    if (g.vs === "none_weapon") return ne && !opts.magic;         // Wall: no-attribute or Dark, not a miracle
     if (g.vs === "miracle") return !!opts.magic && !opts.reflected; // deflects miracles
     return false;
   }
@@ -144,7 +145,7 @@
   }
   // What can block an attack of this element.
   function blockHint(e, weapon) {
-    if (e === "dark") return "🌑 Any armor blocks, but if even 1 damage gets through it's a K.O.!";
+    if (e === "dark") return "🌑 Blocked like no element (any armor), but if even 1 damage gets through it's a K.O.!";
     if (e === "light") return "Only Light armor blocks it.";
     if (COUNTER[e]) return `Only ${ELEMENTS[COUNTER[e]].label} or Light armor blocks it.`;
     return "Any armor blocks it.";
@@ -523,7 +524,7 @@
     const holdsNull = element !== "none" && def.hand.some((c) => canArmor(c) && c.neutralize);
     // Deflecting weapons (Ricochet Sword) can bounce back a weapon attack of their element.
     const deflects = (c) => (c.reflectVs === "miracle" && opts.magic)          // Moonlight Axe: miracles go back
-      || (c.type === "weapon" && c.reflectVs != null && c.reflectVs !== "miracle" && opts.weapon && !opts.magic && element === c.reflectVs)
+      || (c.type === "weapon" && c.reflectVs != null && c.reflectVs !== "miracle" && opts.weapon && !opts.magic && (element === c.reflectVs || (c.reflectVs === "none" && element === "dark")))
       || (c.bounceVs === "miracle" && opts.magic) // Sky Harpoon: knock a miracle off at a random player
       || (c.blockVs === "miracle" && opts.magic);  // Angel Knife: stop a miracle completely
     const usable = opts.pierce ? [] : def.hand.filter((c) =>
@@ -2849,7 +2850,7 @@
         <li>${elChip("wood")} attack: ${elChip("earth")} or ${elChip("light")} armor</li>
         <li>${elChip("earth")} attack: ${elChip("wood")} or ${elChip("light")} armor</li>
         <li>${elChip("light")} attack: ${elChip("light")} armor only</li>
-        <li>${elChip("dark")} attack: any armor, but if even 1 damage gets through, ur HP drops to 0!</li>
+        <li>${elChip("dark")} attack: anything that blocks a no-element attack blocks it (any armor, Stillwall, Wall...), but if even 1 damage gets through, ur HP drops to 0!</li>
       </ul>
       <b>Adding +ATK cards:</b> same elements stay. ${elChip("light")} + ${elChip("fire")}/${elChip("water")}/${elChip("wood")}/${elChip("earth")} becomes that element. Any other mix (incl. ${elChip("dark")} + anything) has no element.<br>
       <b>Stacking armor:</b> mixed elements count as no element; ${elChip("light")} fits with any.`));

@@ -47,7 +47,9 @@ window.GAME_CONFIG = {
 //   Water attack: Fire or Light armor  Wood attack:  Earth or Light armor
 //   Earth attack: Wood or Light armor  Light attack: Light armor only
 //   Dark attack:  any armor, but if even 1 damage gets through the target's HP
-//                 goes to 0. (There is no Dark armor.)
+//                 goes to 0. (There is no Dark armor.) Anything that defends
+//                 against a None attack (Stillwall, Wall, Ricochet Sword...)
+//                 defends against Dark too.
 // Combining "+" weapons: same element is kept; Light + Fire/Water/Wood/Earth
 // becomes that element; any other mix (incl. Dark + anything) has no element.
 // Stacking armor: mixed elements count as no element; Light fits with any.
@@ -308,7 +310,7 @@ window.CARDS = [
   { id: "strikingironplate", name: "Striking Iron Plate", type: "weapon", power: 5, element: "none", defense: 7, weight: 4, price: 3,
     desc: "Attack with it, or block 7 with it when attacked." },
   { id: "ricochetsword", name: "Ricochet Sword", type: "weapon", power: 5, element: "none", reflectVs: "none", weight: 1, price: 10,
-    desc: "When attacked by a no-element weapon: use it to reflect the attack back." },
+    desc: "When attacked by a no-element or Dark weapon: use it to reflect the attack back." },
   { id: "warriorsbow", name: "Warrior's Bow", type: "weapon", power: 5, element: "none", weight: 5, price: 5, addon: true },
   { id: "elbowsack", name: "Elbow Sack", type: "weapon", power: 6, element: "none", defense: 3, weight: 4, price: 3,
     desc: "Attack with it, or block 3 with it when attacked." },
@@ -328,7 +330,7 @@ window.CARDS = [
   { id: "swordshield", name: "Sword Shield", type: "weapon", power: 10, element: "none", defense: 10, weight: 1, price: 15,
     desc: "Attack with it, or block 10 with it when attacked." },
   { id: "reflectsword", name: "Reflect Sword", type: "weapon", power: 10, element: "none", reflectVs: "none", weight: 1, price: 5,
-    desc: "When attacked by a no-element weapon: use it to reflect the attack back." },
+    desc: "When attacked by a no-element or Dark weapon: use it to reflect the attack back." },
   { id: "moonlightaxe", name: "Moonlight Axe", type: "weapon", power: 10, element: "none", reflectVs: "miracle", weight: 1, price: 10,
     desc: "When attacked by a miracle: use it to reflect the miracle back at the caster." },
   { id: "hexagonofdoom", name: "Hexagon of Doom", type: "weapon", power: 11, element: "none", weight: 1, price: 15,
@@ -541,7 +543,7 @@ window.CARDS = [
   { id: "earthenboots", name: "Earthen Boots", type: "armor", defense: 4, element: "earth", weight: 2, price: 8 },
   { id: "earthenbracers", name: "Earthen Bracers", type: "armor", defense: 5, element: "earth", weight: 1, price: 10 },
   { id: "earthenhelmet", name: "Earthen Helmet", type: "armor", defense: 6, element: "earth", weight: 1, price: 10 },
-  { id: "beautifulglasswork", name: "Beautiful Glasswork", type: "armor", defense: 8, element: "earth", weight: 1, price: 10 },
+  { id: "beautifulglasswork", name: "Beautiful Glasswork", type: "armor", defense: 8, element: "none", weight: 1, price: 20 },
   { id: "earthenarmor", name: "Earthen Armor", type: "armor", defense: 8, element: "earth", weight: 1, price: 10 },
   { id: "saturnring", name: "Saturn Ring", type: "armor", defense: 0, element: "earth", ring: { counter: 1, counterMult: 2 }, weight: 1, price: 10,
     desc: "Ring: add it to your defense. If you take damage, strike back at the attacker for 2× that much (Earth)." },
@@ -580,7 +582,7 @@ window.CARDS = [
   { id: "keenedge",  name: "Keen Edge",      type: "spell", mpCost: 3, boost: 4, weight: 3, price: 5,
     desc: "+4 ATK to a weapon attack." },
   { id: "stillwall", name: "Stillwall",      type: "spell", mpCost: 4, guard: { defense: 8, vs: "none" }, weight: 1, price: 5,
-    desc: "When attacked: blocks 8 against no-element attacks." },
+    desc: "When attacked: blocks 8 against no-element or Dark attacks." },
   { id: "turnabout", name: "Turnabout",      type: "spell", mpCost: 6, guard: { reflect: true, vs: "miracle" }, weight: 1, price: 8,
     desc: "When attacked by a miracle: bounce it back." },
   // ----- No-element miracles -----
@@ -593,7 +595,7 @@ window.CARDS = [
   { id: "mirage",      name: "Mirage",          type: "spell", mpCost: 5,  makeArea: true, weight: 1, price: 7,
     desc: "Add to a single-target weapon attack: it hits every enemy, 100%." },
   { id: "wall",        name: "Wall",            type: "spell", mpCost: 6,  guard: { stop: true, vs: "none_weapon" }, weight: 1, price: 7,
-    desc: "When attacked: stops any no-element attack that isn't a miracle." },
+    desc: "When attacked: stops any no-element or Dark attack that isn't a miracle." },
   { id: "turbulence",  name: "Turbulence",      type: "spell", mpCost: 5,  guard: { bounce: true, vs: "miracle" }, weight: 1, price: 7,
     desc: "When attacked by a miracle: bounces it at a random player (could be anyone, even you)." },
   { id: "spring",      name: "Spring",          type: "spell", mpCost: 7,  target: "self", weight: 1, price: 6,
