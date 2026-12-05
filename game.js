@@ -65,6 +65,13 @@
   const boostFits = (b, weapon) => !(b.boostMult || b.makeArea) || cardTarget(weapon) === "enemy";
   const cardName = (c) => (isMiracle(c) ? `<${c.name}>` : c.name);
   const mpCost = (list) => list.filter(isMiracle).reduce((s, c) => s + (c.mpCost || 0), 0);
+  // A miracle that only gives afflictions (statuses / diseases), like Dream or Plague.
+  const isAffliction = (c) => isMiracle(c) && !!c.effects?.length && c.effects.every((e) => e.kind === "status" || e.kind === "disease");
+  const afflictionText = (c) => (c.effects || []).map((e) => { const i = e.kind === "disease" ? DISEASES[e.stage || "cold"] : STATUSES[e.status]; return i ? `${i.icon} ${i.label}` : e.status || e.kind; }).join(" + ");
+  // Cards without damage (damage goes through the normal defend step) still stop on the
+  // target's screen before they work: the target always answers or accepts first.
+  const asksFirst = (c) => c.type !== "weapon" && !(c.effects || []).some((e) => e.kind === "damage" || e.kind === "drain");
+  const effectText = (c) => (isAffliction(c) ? afflictionText(c) : (c.effects || []).map(describeEffect).join(", ") || c.name);
   const priceOf = (c) => (isMiracle(c) ? 0 : c.price ?? 5); // unlearned miracles trade at 0
   // Does a defensive miracle apply to this attack?
   function guardApplies(g, element, opts) {
@@ -136,10 +143,13 @@
   // Weapons (and cards marked noDiscard) can't be discarded or sacrificed.
   const canDiscard = (c) => c.type !== "weapon" && !c.noDiscard;
   // Praying is only allowed when you have no way to attack: no usable card
-  // (hand or learned miracle) that can be used on an enemy.
+  // (hand or learned miracle) that can deal damage to an enemy.
+  // Only cards that deal damage count as an attack (weapons, damage miracles); afflictions,
+  // Sell / Buy, Grapple Hook and the like don't stop you from praying.
+  const dealsDamage = (c) => c.type === "weapon" || (c.effects || []).some((e) => e.kind === "damage" || e.kind === "drain");
   function hasAttackOption(p, players = []) {
     return [...(p.hand || []), ...(p.miracles || [])].some((c) =>
-      canUse(p, c) && (["enemy", "all_enemies", "any", "all"].includes(cardTarget(c))) &&
+      canUse(p, c) && dealsDamage(c) && (["enemy", "all_enemies", "any", "all"].includes(cardTarget(c))) &&
       (!c.needsGuardian || players.some((t) => isValidTarget(p, c, t))));
   }
   function cardElement(c) {
@@ -522,7 +532,8 @@
   async function attack(att, def, power, element, opts = {}) {
     if (!def.alive) { lastHit = { victim: def, source: att, dealt: 0, reflected: !!opts.reflected }; return 0; }
     const elIcon = ELEMENTS[element]?.icon || "";
-    log(`${nm(att)} → ${nm(def)}: ${power}${elIcon} ${opts.magic ? "magic" : "attack"}${opts.pierce ? " (piercing)" : ""}`);
+    log(opts.statusOnly ? `${nm(att)} → ${nm(def)}: ${esc(opts.affliction || "affliction")}`
+      : `${nm(att)} → ${nm(def)}: ${power}${elIcon} ${opts.magic ? "magic" : "attack"}${opts.pierce ? " (piercing)" : ""}`);
     let chosen = [];
     const atkCards = (opts.cards || state.playing || []).map(strip);
     // Every attack stops on the defender's screen, even when they have
@@ -536,16 +547,18 @@
       || (c.type === "weapon" && c.reflectVs != null && c.reflectVs !== "miracle" && opts.weapon && !opts.magic && (element === c.reflectVs || (c.reflectVs === "none" && element === "dark")))
       || (c.bounceVs === "miracle" && opts.magic) // Sky Harpoon: knock a miracle off at a random player
       || (c.blockVs === "miracle" && opts.magic);  // Angel Knife: stop a miracle completely
-    const usable = opts.pierce ? [] : def.hand.filter((c) =>
+    // A card without damage (statusOnly): no armor to block with. Only anti-miracle cards answer a miracle; an item can only be accepted.
+    const usable = opts.pierce ? [] : opts.statusOnly ? def.hand.filter(deflects) : def.hand.filter((c) =>
       deflects(c) || (c.reflect && canArmor(c)) || (canArmor(c) && (c.neutralize || holdsNull || blocksElement(c.element, element))));
     // Defensive miracles (from hand or learned) that apply to this attack.
     const guardsAvail = hasStatusFlag(def, "blocksSpells") || opts.inevitable ? [] // inevitable: not even miracles stop it
-      : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts));
+      : [...def.hand, ...def.miracles].filter((c) => isGuard(c) && guardApplies(c.guard, element, opts) && (!opts.statusOnly || c.guard.vs === "miracle"));
     const ans = await ask(def, {
       kind: "defend", attacker: att.id, power, element, magic: !!opts.magic, pierce: !!opts.pierce, weapon: !!opts.weapon,
       reflected: !!opts.reflected, counter: !!opts.counter, bounced: !!opts.bounced, cards: atkCards, usable: [...usable, ...guardsAvail].map((c) => c.uid),
       oneDefense: hasStatusFlag(def, "oneDefense"),
       guardian: opts.guardian || null, // the attack comes from this guardian of the attacker
+      statusOnly: !!opts.statusOnly, affliction: opts.affliction || null, // an affliction miracle: what it gives
       guards: guardsAvail.map((c) => c.uid),
     });
     let picked = [...new Set(Array.isArray(ans?.armor) ? ans.armor : [])];
@@ -578,7 +591,7 @@
     const shown = [...chosen, ...guards];
 
     // 1. Reveal the defender's cards on the battlefield, one after another.
-    fx("defend", { target: def.id, cards: shown.map(strip), amount: block, reflected: reflects });
+    fx("defend", { target: def.id, cards: shown.map(strip), amount: block, reflected: reflects, accepted: !!opts.statusOnly });
     sync();
     await sleep(shown.length ? 450 + shown.length * (C.revealStep ?? 380) + 350 : 600);
 
@@ -587,7 +600,7 @@
     await sleep(450);
     replaceUsed(def, shown.length);
     await flushDemons();
-    if (shown.length) {
+    if (shown.length && !opts.statusOnly) {
       fx("block", { target: def.id, amount: block });
       log(`${nm(def)} blocks ${block} with ${shown.map((a) => esc(cardName(a))).join(", ")}.`);
     }
@@ -599,7 +612,7 @@
       log(`🎯 ${nm(def)} bounces the miracle away... it flies at ${to === def ? "themselves" : nm(to)}!`);
       await sleep(500);
       const dealt = await attack(att, to, power, element, { ...opts, cards: atkCards, bounced: true });
-      lastHit = { victim: to, source: att, dealt, reflected: true }; // the rest of the miracle follows it
+      lastHit = { victim: to, source: att, dealt, reflected: true, blocked: !!lastHit?.blocked }; // the rest of the miracle follows it
       return 0;
     }
     if (reflects) {
@@ -607,6 +620,14 @@
       log(`💠 ${nm(def)} reflects the attack back at ${nm(att)}!`);
       await sleep(500);
       await attack(def, att, power, element, { ...opts, cards: atkCards, reflected: true });
+      return 0;
+    }
+    // An affliction that wasn't reflected or bounced: stopped if they answered it, otherwise it lands.
+    if (opts.statusOnly) {
+      if (shown.length) { fx("block", { target: def.id, amount: 0 }); log(`${nm(def)} stops it with ${shown.map((a) => esc(cardName(a))).join(", ")}!`); }
+      lastHit = { victim: def, source: att, dealt: 0, reflected: !!opts.reflected, blocked: shown.length > 0 };
+      sync();
+      await sleep(shown.length ? (C.blockShowTime ?? 2200) : 600);
       return 0;
     }
     let dmg = Math.max(0, power - block);
@@ -776,7 +797,7 @@
     if (!g) { sound("no_effect"); return log(`${nm(t)} has no guardian.`); }
     t.guardian = null;
     fx("status", { target: t.id, icon: "💀", sound: "guardian_dies" });
-    log(`⚔️ ${nm(p)} slays ${nm(t)}'s ${esc(g.name)}!`, "big");
+    log(`${nm(p)} slays ${nm(t)}'s ${esc(g.name)}!`, "big");
     sync();
   }
   function guardianLeaves(p, why) {
@@ -888,6 +909,12 @@
     // String of Fate: a random supernatural event (one of the demons) befalls the target.
     fate: async (t) => { const d = rollDemon() || pick(DEMONS); if (t.alive) { sound("something_random_happens"); await resolveDemon(t, d); } },
     players: () => state.players,
+    // Grapple Hook etc.: show the stolen cards on the victim's side of the battlefield for a moment.
+    showStolen: async (u, t, cards) => {
+      fx("steal", { target: t.id, by: u.id, cards: cards.map(strip) });
+      sync();
+      await sleep(C.tradeShowTime ?? 1800);
+    },
   };
 
   function resolveTargets(p, card, chosen) {
@@ -923,7 +950,7 @@
       log(`🔮 ${nm(p)} pours ${stickMp} MP into ${esc(cardName(all.find((c) => c.mpPower)))}!`);
       p.mp = 0;
     }
-    log(`${nm(p)} uses <b>${TYPE_ICON[card.type]} ${esc(cardName(card))}</b>${extras.length ? " + " + extras.map((x) => esc(cardName(x))).join(" + ") : ""}.`);
+    log(`${nm(p)} uses <b>${card.type === "weapon" || card.type === "armor" ? "" : TYPE_ICON[card.type] + " "}${esc(cardName(card))}</b>${extras.length ? " + " + extras.map((x) => esc(cardName(x))).join(" + ") : ""}.`);
     // Mirage: the weapon hits every enemy, with no hit chance to roll.
     const area = card.type === "weapon" && extras.some((c) => c.makeArea);
     if (area) { targets = enemiesOf(p); log(`🌀 Mirage! The attack spreads to every enemy.`); }
@@ -966,6 +993,13 @@
         // Miracles that hit every enemy land on each one only with their chance (always, with Dark Cloud).
         if (target.alive && !(await rollHit(target, card.hit))) continue;
         let by = p, t = target; // who the card works from / on
+        // A card used on someone else: they answer it (or accept) before it works.
+        if (asksFirst(card) && target !== p) {
+          lastHit = null;
+          await attack(p, target, 0, card.element || "none", { magic: isMiracle(card), statusOnly: true, affliction: effectText(card), cards: state.playing.map(strip) });
+          if (lastHit?.blocked) continue; // stopped
+          if (lastHit?.reflected) { by = lastHit.source; t = lastHit.victim; } // reflected / bounced: it lands on someone else
+        }
         for (const e of card.effects || []) {
           const fn = EFFECTS[e.kind];
           if (!fn) { log(`(unknown effect "${esc(e.kind)}")`); continue; }
@@ -1177,6 +1211,12 @@
   function aiDecide(p, req) {
     if (req.kind === "turn") return aiTurnAction(p);
     if (req.kind === "defend") {
+      if (req.statusOnly) { // a card without damage: from a teammate accept it, otherwise use an anti-miracle card if offered
+        const from = state.players.find((x) => x.id === req.attacker);
+        if (from && sameTeam(p, from)) return { armor: [] };
+        const g = [...p.hand, ...p.miracles].find((c) => req.usable.includes(c.uid) && (!isGuard(c) || p.mp >= (c.mpCost || 0)));
+        return { armor: g ? [g.uid] : [] };
+      }
       // A deflecting weapon offered against this attack: bounce anything that hurts.
       const rico = p.hand.find((c) => req.usable.includes(c.uid) && turnsAttack(c) && (c.type !== "armor" || req.magic));
       if (rico && req.power >= 4 && !req.reflected) return { armor: [rico.uid] };
@@ -1916,7 +1956,9 @@
     const guards = pickedGuards();
     const turners = pickedTurners();
     const cards = [...validArmor(pickedArmor(), defElement()), ...turners, ...guards];
-    if (turners.some((c) => c.blockVs) && !turners.some((c) => reflectsVs(c, req.magic) || c.bounceVs)) return { cards, html: "🛡 BLOCKS THE MIRACLE!" };
+    if (req.statusOnly && !cards.length) return { cards, html: `➜ ${esc(req.affliction || "it")}` };
+    if (req.statusOnly && guards.some((g) => g.guard.stop)) return { cards, html: "DEF: BLOCKS THE MIRACLE!" };
+    if (turners.some((c) => c.blockVs) && !turners.some((c) => reflectsVs(c, req.magic) || c.bounceVs)) return { cards, html: "DEF: BLOCKS THE MIRACLE!" };
     if ((turners.some((c) => c.bounceVs) || guards.some((g) => g.guard.bounce)) && !cards.some((c) => reflectsVs(c, req.magic)) && !guards.some((g) => g.guard.reflect))
       return { cards, html: "🎯 BOUNCE! (random player)" };
     if ((cards.some((c) => reflectsVs(c, req.magic)) || guards.some((g) => g.guard.reflect)) && !req.reflected) return { cards, html: "💠 REFLECT!" };
@@ -1924,8 +1966,8 @@
       : cards.reduce((s, c) => s + (blocks(c) ? armorValue(c) : c.guard?.defense || 0), 0);
     const take = Math.max(0, req.power - b);
     const darkKill = defElement() === "dark" && (take > 0 || cards.some((c) => c.element === "dark" && !isRing(c)));
-    if (darkKill) return { cards, html: cards.length ? `🛡 ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
-    return { cards, html: take === 0 ? `🛡 ${b}: FULLY BLOCKED!` : cards.length ? `🛡 ${b}: you take ${take}` : `you take ${take}` };
+    if (darkKill) return { cards, html: cards.length ? `DEF ${b}: 🌑 you'll be K.O.'d!` : "🌑 you'll be K.O.'d!" };
+    return { cards, html: take === 0 ? `DEF ${b}: FULLY BLOCKED!` : cards.length ? `DEF ${b}: you take ${take}` : `you take ${take}` };
   }
 
   // Use the selected card on the aimed target.
@@ -2043,7 +2085,7 @@
       case "defend":
         // The defender's cards: shown one by one before the hit lands.
         if (lastPlay && (lastPlay.targets || []).includes(d.target)) {
-          lastPlay.defense[d.target] = { cards: d.cards || [], amount: d.amount, reflected: !!d.reflected };
+          lastPlay.defense[d.target] = { cards: d.cards || [], amount: d.amount, reflected: !!d.reflected, accepted: !!d.accepted };
           renderStage();
         }
         break;
@@ -2057,6 +2099,13 @@
         if (d.status === "bought" || d.status === "forced") { try { window.SFX?.cardSound(); } catch (e) {} }
         break;
       }
+      case "steal":
+        // A stolen card: shown face up where the victim's defense would be.
+        if (lastPlay && (lastPlay.targets || []).includes(d.target)) {
+          lastPlay.defense[d.target] = { stolen: d.cards || [], by: d.by };
+          renderStage();
+        }
+        break;
       case "darkko": {
         // Dark K.O.: an ominous sound and darkness creeping over the whole screen for a few seconds.
         sfx("damage_dark");
@@ -2090,7 +2139,7 @@
         floatText(d.target, `-${d.amount}`, "dmg"); pulse(d.target, "shake");
         break;
       case "heal": if (d.amount > 0) { if (!d.sound) sfx("gain_hp"); floatText(d.target, `+${d.amount}`, "heal"); pulse(d.target, "glow"); } break;
-      case "block": floatText(d.target, `🛡 ${d.amount}`, "block"); break;
+      case "block": floatText(d.target, `DEF ${d.amount}`, "block"); break;
       case "nodmg": sfx("full_block_sound"); setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
       case "status": floatText(d.target, d.icon, "status"); break;
       case "stat": floatText(d.target, d.text, d.cls || "status"); break; // e.g. "+5 MP" during an Exchange
@@ -2266,10 +2315,10 @@
     const d = el("div", `card type-${esc(c.type)} elc-${esc(ce)}${usable ? "" : " disabled"}${c._haze ? " dream-haze" : ""}`);
     const elHtml = ce !== "none" ? elChip(ce) : ""; // no element = colourless, no badge
     let stat = "";
-    if (c.type === "weapon") stat = `⚔ ${c.addon ? "+" : ""}${atkText(c)}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}${c.defense ? ` 🛡 ${c.defense}` : ""}`;
-    if (c.type === "armor") stat = c.ring ? "💍 Ring" : `🛡 ${c.defense}${c.magic ? " ✦" : ""}`;
+    if (c.type === "weapon") stat = `ATK ${c.addon ? "+" : ""}${atkText(c)}${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}${c.defense ? ` DEF ${c.defense}` : ""}`;
+    if (c.type === "armor") stat = c.ring ? "💍 Ring" : `DEF ${c.defense}${c.magic ? " ✦" : ""}`;
     if (c.type === "spell") stat = `🔷 ${c.mpCost || 0} MP${c.hit != null ? ` · ${Math.round(c.hit * 100)}%` : ""}`;
-    if (c.type === "guardian" && c.power) stat = `⚔ ${c.power}`;
+    if (c.type === "guardian" && c.power) stat = `ATK ${c.power}`;
     const effects = cardEffectsText(c);
     d.innerHTML = `
       <div class="chead"><span>${isMiracle(c) ? "miracle" : esc(c.type)}</span>${elHtml}</div>
@@ -2447,6 +2496,10 @@
         failed: "❌ can't pay for it", forced: `🏷️ sold to them for ${tr.price} gold` }[tr.status] || "";
       slot.append(el("div", `stage-total trade-${tr.status}`, label));
     }
+    else if (d.stolen) {
+      slot.append(cardRow(d.stolen, true, 0.12, true));
+      slot.append(el("div", "stage-total trade-forced", `🪝 STOLEN!`));
+    }
     else if (d.miss) slot.append(el("div", "stage-total roll-miss", "💨 MISS!"));
     else if (d.hitRoll) slot.append(el("div", "stage-total roll-hit", "🎯 HIT!"));
     else if (d.cards?.length) {
@@ -2458,10 +2511,10 @@
       const row = cardRow(d.cards, fresh, step, fresh);
       if (t.id === net.myId) dreamReveal(row, d.cards, 700);
       slot.append(row);
-      const total = el("div", "stage-total block-total" + (fresh ? " reveal-late" : ""), d.reflected ? "💠 REFLECTED!" : `🛡 BLOCKS ${d.amount}`);
+      const total = el("div", "stage-total block-total" + (fresh ? " reveal-late" : ""), d.reflected ? "💠 REFLECTED!" : d.accepted ? "DEF: STOPPED!" : `DEF ${d.amount}`);
       if (fresh) total.style.animationDelay = `${d.cards.length * step + 0.15}s`;
       slot.append(total);
-    } else slot.append(el("div", "stage-empty", "no armor!"));
+    } else slot.append(el("div", "stage-empty", d.accepted ? "✔ accepts" : "no armor!"));
     return slot;
   }
 
@@ -2515,12 +2568,14 @@
       rBuild = () => {
         R.append(el("div", "stage-label", req.bounced ? "A bounced miracle flies at you!"
           : req.guardian && !req.reflected ? `${guardianOf(att, req.guardian)} attacks you!`
+          : req.statusOnly ? `${att ? nm(att) : "Someone"} ${req.reflected ? "reflects it back at you!" : req.magic ? "casts it on you!" : "uses it on you!"}`
           : `${att ? nm(att) : "Someone"} ${req.reflected ? "reflects it back at you!" : req.counter ? "strikes back at you!" : "attacks you!"}`));
         const seen = lastPlay && lastPlay.shown && lastPlay.player === req.attacker && !req.reflected;
         if (req.cards?.length) R.append(cardRow(req.cards, !seen));
-        R.append(el("div", "stage-total", `⚔ ${req.power} ${req.element !== "none" ? elChip(req.element) : ""}`));
+        R.append(el("div", "stage-total", req.statusOnly ? esc(req.affliction || "") : `ATK ${req.power} ${req.element !== "none" ? elChip(req.element) : ""}`));
         R.append(el("div", "small stage-note",
-          req.pierce ? "🗡 Piercing: no armor can block it." :
+          req.statusOnly ? (req.magic ? "No damage, so armor can't help. Only cards that reflect, bounce or stop miracles work." : "No card can stop this one: click Accept.") :
+          req.pierce ? "Piercing: no armor can block it." :
           (req.magic ? "✨ Magic: only ✦ armor. " : "") + blockHint(req.element, req.weapon)));
       };
       const sum = defendSummary();
@@ -2542,7 +2597,7 @@
         L.append(cardRow([ui.selected, ...ui.combo], false));
         if (ui.selected.type === "weapon") {
           const element = comboElement(ui.selected, ui.combo);
-          L.append(el("div", "stage-total", `TOTAL ⚔ ${comboPower(ui.selected, ui.combo, (me()?.mp ?? 0) - mpCost(ui.combo))} ${element !== "none" ? elChip(element) : ""}`));
+          L.append(el("div", "stage-total", `TOTAL ATK ${comboPower(ui.selected, ui.combo, (me()?.mp ?? 0) - mpCost(ui.combo))} ${element !== "none" ? elChip(element) : ""}`));
         }
         if (friends.length) L.append(el("div", "stage-label", `➜ 🎯 ${friends.map((p) => p.id === net.myId ? "you" : nm(p)).join(", ")}`));
       };
@@ -2584,7 +2639,7 @@
         if (lastPlay.player === net.myId) dreamReveal(row, cards, 900);
         A.append(row);
         if (lastPlay.power != null && cards.length > 1) {
-          const total = el("div", "stage-total" + (fresh ? " reveal-late" : ""), `TOTAL ⚔ ${lastPlay.power} ${lastPlay.element && lastPlay.element !== "none" ? elChip(lastPlay.element) : ""}`);
+          const total = el("div", "stage-total" + (fresh ? " reveal-late" : ""), `TOTAL ATK ${lastPlay.power} ${lastPlay.element && lastPlay.element !== "none" ? elChip(lastPlay.element) : ""}`);
           if (fresh) total.style.animationDelay = `${cards.length * step + 0.15}s`;
           A.append(total);
         }
@@ -2776,8 +2831,10 @@
     if (defending) {
       const att = viewPlayer(ui.defend.req.attacker);
       const gd = ui.defend.req.guardian && !ui.defend.req.reflected && (window.GUARDIANS || {})[ui.defend.req.guardian];
-      hint.textContent = `${att ? att.name : "Someone"}${gd ? `'s ${gd.icon} ${gd.name}` : ""} attacks you`;
-      const go = el("button", "btn", ui.defend.chosen.size ? "🛡 Block" : "Accept");
+      const rq = ui.defend.req;
+      hint.textContent = rq.statusOnly ? `${att ? att.name : "Someone"} ${rq.magic ? "casts" : "uses"} ${rq.cards?.[0]?.name || "a card"} on you`
+        : `${att ? att.name : "Someone"}${gd ? `'s ${gd.icon} ${gd.name}` : ""} attacks you`;
+      const go = el("button", "btn", ui.defend.chosen.size ? "Block" : "Accept");
       go.onclick = confirmDefend;
       ctr.append(go);
     } else if (view.over) hint.textContent = "Game over";
@@ -2827,8 +2884,8 @@
       <h3>The goal</h3>Be the last player (or team) standing! Your HP hits 0 = ur out.
       <h3>Your turn</h3>${C.mpRegen > 0 ? `You get +${C.mpRegen} MP. ` : "MP doesn't refill by itself: only cards give MP. "}Do <b>ONE</b> thing:
       <ul>
-        <li><b>Use a card</b>: attack with a ⚔ weapon, cast a 🔮 miracle (costs MP) or use a 🧪 item.</li>
-        <li><b>+ATK cards</b>: after picking a weapon, click cards marked <b>⚔ +N</b> to add their ATK to it.</li>
+        <li><b>Use a card</b>: attack with a weapon, cast a 🔮 miracle (costs MP) or use a 🧪 item.</li>
+        <li><b>+ATK cards</b>: after picking a weapon, click cards marked <b>+N ATK</b> to add their ATK to it.</li>
         <li><b>🙏 Pray</b> (the big button above ur hand): draw 1 card. Only when u can't attack with anything.</li>
         <li><b>Discard</b> (the grey button above the right end of ur hand): click it, pick any cards except weapons, then click it again. They're thrown away and u get nothing back.
           Once the <b>Apocalypse</b> begins it becomes <b>Sacrifice</b>: u draw as many new cards as u throw away (and each new card might be a demon).</li>
@@ -2844,7 +2901,7 @@
         <li><b>Hitting everyone</b>: a miracle that hits every enemy rolls its % chance for each enemy, so some may dodge it.</li>
         <li><b>Elements</b>: attack miracles follow the normal element rules and can be bounced back by 💠 armor.</li>
       </ul>
-      <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click 🛡 armor in ur hand to block, then click ur side of the battlefield.
+      <h3>Defending</h3>When someone attacks u, their cards show on the battlefield. Click DEF armor in ur hand to block, then click ur side of the battlefield.
       Damage = attack − total defense. Only ✦ armor blocks miracles. 💠 armor sends the attack right back!
       <h3>Guardians</h3>Some cards summon a guardian that attaches to u (shown on ur panel). One per player: a new one replaces the old.
       After each enemy turn it has a ${Math.round((C.guardianActChance ?? 0.25) * 100)}% chance to act on its own with a random move. It never attacks ur team.
