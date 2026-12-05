@@ -15,6 +15,15 @@
   const DEMONS = window.DEMONS || [];
 
   const ROOM_PREFIX = "sketch-v1-";
+  // This copy's version (version.js); players on different versions can't play together.
+  const VERSION = window.SKETCH_VERSION || "dev";
+  // How two browsers find a way to each other: public address lookups (STUN), plus any
+  // relay servers (TURN) from cards.js for networks that can't connect directly.
+  const PEER_OPTS = { config: { iceServers: [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+    { urls: "stun:stun.cloudflare.com:3478" },
+    ...(C.turnServers || []),
+  ] } };
   const MAX_PLAYERS = 8;
   const COLORS = ["#0284c7", "#dc2626", "#16a34a", "#ca8a04", "#7c3aed", "#db2777", "#ea580c", "#0d9488"];
   const BOT_NAMES = C.players.filter((p) => !p.human).map((p) => p.name).concat(["Vex", "Mira", "Tok", "Ash", "Juno", "Kael"]);
@@ -1307,7 +1316,7 @@
     if (!window.Peer) { setLobbyStatus("Online play is unavailable (couldn't load PeerJS). You can still play against bots."); return; }
     const open = (attempt) => {
       net.code = makeCode();
-      const peer = new Peer(ROOM_PREFIX + net.code);
+      const peer = new Peer(ROOM_PREFIX + net.code, PEER_OPTS);
       net.peer = peer;
       setLobbyStatus("Creating room…");
       peer.on("open", () => { setLobbyStatus(""); broadcastLobby(); });
@@ -1350,6 +1359,7 @@
     if (msg.t === "hello") {
       if (conn._player) return;
       const reject = (reason) => { send(conn, { t: "reject", reason }); setTimeout(() => conn.close(), 500); };
+      if (msg.version !== VERSION) return reject(`Different game versions: the host has v${VERSION}, you have v${msg.version || "?"}. Both of you reload the page (Ctrl+Shift+R, or Cmd+Shift+R on a Mac).`);
       if (msg.rejoin && rejoinPlayer(conn, msg.rejoin)) return; // someone coming back after a crash / closed tab
       if (state.running) return reject("That game has already started.");
       if (lobby.length >= MAX_PLAYERS) return reject("That room is full.");
@@ -1442,7 +1452,7 @@
     setStartStatus(rejoin ? "Rejoining…" : "Connecting…");
     const attempt = { done: false };
     net.joinAttempt = attempt;
-    const peer = new Peer();
+    const peer = new Peer(PEER_OPTS);
     net.peer = peer;
     const fail = (text) => {
       if (attempt.done || net.joinAttempt !== attempt) return;
@@ -1452,11 +1462,16 @@
       net.role = null;
       setStartStatus(text);
     };
-    setTimeout(() => fail("Couldn't reach that game."), 10000);
+    // Out of time: say which step failed, so it's clear what to fix.
+    setTimeout(() => fail(
+      !attempt.online ? "Couldn't reach the game server. Check your internet connection."
+      : !attempt.linked ? "Found the room, but couldn't connect to the host. Your networks may be blocking a direct connection (see turnServers in cards.js)."
+      : "Connected, but the host didn't answer. Make sure you're both on the same version (bottom of the page)."), 20000);
     peer.on("open", () => {
+      attempt.online = true;
       const conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
       net.hostConn = conn;
-      conn.on("open", () => send(conn, { t: "hello", name, rejoin }));
+      conn.on("open", () => { attempt.linked = true; send(conn, { t: "hello", name, rejoin, version: VERSION }); });
       conn.on("data", onClientData);
       conn.on("close", () => {
         if (net.hostConn !== conn) return;
@@ -2965,7 +2980,7 @@
   $("#copy-code").onclick = () => { if (net.code) navigator.clipboard?.writeText(net.code); };
   const link = (id, fn) => { $(id).onclick = (e) => { e.preventDefault(); fn(); }; };
   link("#nav-home", () => window.scrollTo(0, 0));
-  link("#nav-top", () => window.scrollTo(0, 0));
+  $("#version").textContent = "v" + VERSION;
   link("#nav-rules", showRules);
   link("#nav-cards", showCardList);
   link("#bar-rules", showRules);

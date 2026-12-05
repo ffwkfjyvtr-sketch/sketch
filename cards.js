@@ -14,6 +14,10 @@ window.GAME_CONFIG = {
   mpRegen: 0,            // MP gained at the start of each of your turns (0 = MP only comes from cards)
   startGold: 20,
   startHand: 7,          // cards dealt at the start
+  // Relay servers for online play, for when two players' networks can't connect directly
+  // (strict routers, mobile hotspots). Without one, those players can't play together.
+  // Format: { urls: "turn:host:port", username: "...", credential: "..." }
+  turnServers: [],
   turnSeconds: 60,       // time for each decision (your turn, defending, pop-ups); when it runs out the safe default is picked
   drawPerUsedCard: 1,    // base rule: every card you use (incl. +ATK cards and armor) is replaced
   drawPerTurn: 0,        // optional extra cards at the start of each turn (0 = off)
