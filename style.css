@@ -778,6 +778,10 @@ body { transition: background-color 1.5s ease; }
 #card-detail .detail-card { width: 150px; cursor: default; transform: none !important; }
 #card-detail .detail-card .cart { height: 104px; }
 #card-detail .detail-card::after { display: none; }
+#card-detail .detail-price {
+  margin-top: 6px; padding: 2px 10px; font-size: 12px; color: #7a5a00;
+  background: #fff4c7; border: 1px solid #d9b84a; border-radius: 10px;
+}
 
 /* Players: one wide row each (name on the left, HP / MP / gold on the right) */
 #arena .players-col { gap: 16px; }

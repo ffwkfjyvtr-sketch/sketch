@@ -2408,9 +2408,12 @@
     if (!box) return;
     box.innerHTML = "";
     if (!c) { box.append(el("div", "detail-hint", "Hover a card to see its details.")); return; }
-    const big = cardEl(c, true); // just the card itself; no extra text underneath
+    const big = cardEl(c, true);
     big.classList.add("detail-card");
     box.append(big);
+    // Its price (what it costs to buy or sell), like the gold coin on the battlefield.
+    if (!isMiracle(c) && c.type !== "guardian" && c.type !== "demon")
+      box.append(el("div", "detail-price", `💰 Price: <b>$${priceOf(c)}</b>`));
   }
 
   // Miracles view (the ✨ Miracles button): a player's learned miracles as small
