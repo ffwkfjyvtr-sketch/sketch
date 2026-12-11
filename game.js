@@ -1950,9 +1950,11 @@
 
   // What the chosen armor would do against the incoming attack.
   // Picked armor / defensive miracles, in the order clicked.
+  // Dream: as they *look* (dreamView), so the preview ("DEF 5: you take 2", "FULLY BLOCKED!")
+  // never gives a disguise away. The real values only show when the hit lands.
   function pickedCards() {
     const mine = [...(me()?.hand || []), ...(me()?.miracles || [])];
-    return [...ui.defend.chosen].map((u) => mine.find((c) => c.uid === u)).filter(Boolean);
+    return [...ui.defend.chosen].map((u) => mine.find((c) => c.uid === u)).filter(Boolean).map(dreamView);
   }
   const pickedArmor = () => pickedCards().filter((c) => blocks(c) && !turnsAttack(c));
   const pickedTurners = () => pickedCards().filter(turnsAttack);
