@@ -104,10 +104,12 @@
       <!-- Replaces the banner and menu bar during a match. -->
       <div id="game-bar">
         <button type="button" id="leave-btn" class="btn small">← Leave match</button>
+        <button type="button" id="log-toggle" class="btn small">📜 Log <span id="log-badge" class="hidden">0</span></button>
         <span id="game-badge"></span>
         <span class="bar-links"><a href="#" id="bar-rules">How 2 Play</a><a href="#" id="bar-cards">Card List</a></span>
       </div>
-      <!-- Match layout: battlefield + players on top, hand + card details below, log at the bottom. -->
+      <!-- Match layout: battlefield + players on top, hand + card details below; fits the window.
+           The battle log opens as a pop-up from the 📜 Log button. -->
       <div id="arena">
         <div id="hint"></div>
         <div id="stage" class="box">
@@ -125,8 +127,8 @@
           <button type="button" id="miracles-btn" class="btn">✨ Miracles <span id="miracle-count"></span></button>
           <div id="card-detail" class="box"><div class="detail-hint">Hover a card to see its details.</div></div>
         </div>
-        <div id="log-box" class="box">
-          <div class="box-title">:: Battle Log ::</div>
+        <div id="log-box" class="box hidden">
+          <div class="box-title">:: Battle Log :: <span class="win-x" id="log-close" title="Close">×</span></div>
           <div id="log" class="box-body"></div>
         </div>
       </div>

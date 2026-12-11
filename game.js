@@ -126,6 +126,8 @@
   const hasFreeCast = (p) => (p.hand || []).some((c) => c.freeCast);
   // Add-ons: weapon add-ons, and items like Power Powder that only add ATK to a weapon attack.
   const isAddon = (c) => !!c.addon && (c.type === "weapon" || c.type === "item");
+  // +ATK add-ons can't be added to a %-attack weapon (one with a hit chance).
+  const addonFits = (addon, weapon) => isAddon(addon) && weapon?.hit == null;
   // A passed card (BOMBA) can't go straight back to whoever handed it over, for a few turns.
   const PASS_BACK_LOCK = 5;
   const curPlayers = () => (state.running ? state.players : view?.players || []);
@@ -1080,9 +1082,9 @@
         for (const u of a.extras) {
           const c = findCard(p, u);
           if (!c || seen.has(u)) continue;
-          if (isAddon(c) && inHand(p, u)) { seen.add(u); extras.push(c); }
+          if (addonFits(c, card) && inHand(p, u)) { seen.add(u); extras.push(c); }
           else if (isBoost(c) && boostFits(c, card) && mp >= (c.mpCost || 0) && !hasStatusFlag(p, "blocksSpells")) { seen.add(u); extras.push(c); mp -= c.mpCost || 0; }
-          else if (c.dreamt && hasStatusFlag(p, "dream") && inHand(p, u)) {
+          else if (c.dreamt && !isAddon(c) && hasStatusFlag(p, "dream") && inHand(p, u)) {
             // A dreamed add-on that's really something else: used up for nothing (and replaced).
             seen.add(u); removeCard(p, c); replaceUsed(p, 1); sound("no_effect");
             log(`💤 ${nm(p)}'s ${esc(cardName(c))} was only a dream of an add-on. It fades away.`);
@@ -1301,7 +1303,7 @@
         if (card.needsGuardian) target = pick(enemies.filter((e) => e.guardian));
       }
       const extras = card.type === "weapon"
-        ? p.hand.filter((c) => isAddon(c) && c.uid !== card.uid && Math.random() < 0.6)
+        ? p.hand.filter((c) => addonFits(c, card) && c.uid !== card.uid && Math.random() < 0.6)
         : [];
       if (card.type === "weapon") {
         let mp = p.mp;
@@ -1908,6 +1910,7 @@
     if (ui.mode === "target" && ui.selected?.type === "weapon" && (isAddon(card) || isBoost(card))) {
       const i = ui.combo.findIndex((c) => c.uid === card.uid);
       if (i >= 0) ui.combo.splice(i, 1);
+      else if (isAddon(card) && !addonFits(card, ui.selected)) return flash(); // +ATK add-ons don't go on %-attack weapons
       else if (isBoost(card) && !boostFits(card, ui.selected)) return flash(); // Aura / Mirage: single-target weapons only
       else if (isBoost(card) && mpCost([...ui.combo, card]) > self.mp) return flash(); // not enough MP
       else ui.combo.push(card);
@@ -2181,7 +2184,10 @@
       case "nodmg": sfx("full_block_sound"); setTimeout(() => floatText(d.target, "BLOCKED!", "miss"), 250); break;
       case "status": floatText(d.target, d.icon, "status"); break;
       case "stat": floatText(d.target, d.text, d.cls || "status"); break; // e.g. "+5 MP" during an Exchange
-      case "ko": sfx("dying_sound"); setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300); break;
+      case "ko":
+        setTimeout(() => { floatText(d.target, "K.O.!", "ko"); pulse(d.target, "shake"); }, 300);
+        setTimeout(() => sfx("dying_sound"), C.koSoundDelay ?? 700); // a short pause after the fatal hit, then the K.O. sound
+        break;
     }
   }
 
@@ -2252,6 +2258,16 @@
     const box = $("#log");
     box.appendChild(el("div", "log-line " + (cls || ""), html));
     box.scrollTop = box.scrollHeight;
+    // Log closed: count the new lines on the 📜 Log button.
+    if (!logOpen()) { logUnread++; const b = $("#log-badge"); if (b) { b.textContent = logUnread > 99 ? "99+" : logUnread; b.classList.remove("hidden"); } }
+  }
+  // The battle log is a pop-up, opened and closed with the 📜 Log button in the game bar.
+  let logUnread = 0;
+  const logOpen = () => !$("#log-box")?.classList.contains("hidden");
+  function setLogOpen(open) {
+    $("#log-box").classList.toggle("hidden", !open);
+    $("#log-toggle").classList.toggle("on", open);
+    if (open) { logUnread = 0; $("#log-badge").classList.add("hidden"); const l = $("#log"); l.scrollTop = l.scrollHeight; }
   }
 
   function resetBoard() {
@@ -2596,6 +2612,10 @@
     if (s < 1) inner.style.transform = `scale(${s})`;
   }
   window.addEventListener("resize", () => { const L = $("#stage-left"), R = $("#stage-right"); if (L) { fitSide(L); fitSide(R); } });
+  // The battlefield's height follows the window (the match fits on one screen): re-fit whenever it changes size.
+  if (window.ResizeObserver && $("#stage-body")) {
+    new ResizeObserver(() => { const L = $("#stage-left"), R = $("#stage-right"); if (L) { fitSide(L); fitSide(R); } }).observe($("#stage-body"));
+  }
 
   function renderStage() {
     const { L, R, mine } = stageSides();
@@ -2777,7 +2797,8 @@
       }
       if (!active) return false;
       if (ui.mode === "discard") return !learned && canDiscard(c);
-      if (weaponPicked && ((isAddon(c) && !learned) || (isBoost(c) && boostFits(c, ui.selected) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
+      if (weaponPicked && isAddon(c) && !learned && c.uid !== ui.selected.uid && !addonFits(c, ui.selected)) return false; // no add-ons on a %-attack
+      if (weaponPicked && ((addonFits(c, ui.selected) && !learned) || (isBoost(c) && boostFits(c, ui.selected) && (ui.combo.some((x) => x.uid === c.uid) || mpCost([...ui.combo, c]) <= self.mp)))) return true;
       return canUse(self, c) && (!c.needsGuardian || view.players.some((t) => isValidTarget(self, c, t)));
     };
     const decorate = (ce, c) => {
@@ -3084,6 +3105,8 @@
   });
   $("#chat-toggle").onclick = () => setChatOpen(!chatOpen());
   $("#chat-close").onclick = () => setChatOpen(false);
+  $("#log-toggle").onclick = () => setLogOpen(!logOpen());
+  $("#log-close").onclick = () => setLogOpen(false);
   for (const b of document.querySelectorAll(".chat-tab")) b.onclick = () => { chat.room = b.dataset.room; renderChat(); $("#chat-input").focus(); };
   $("#copy-code").onclick = () => { if (net.code) navigator.clipboard?.writeText(net.code); };
   const link = (id, fn) => { $(id).onclick = (e) => { e.preventDefault(); fn(); }; };

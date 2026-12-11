@@ -742,8 +742,38 @@ body { transition: background-color 1.5s ease; }
 #arena #players { grid-area: players; align-self: start; padding-top: 4px; }
 #hand-area { grid-area: hand; min-width: 0; }
 #side-panel { grid-area: side; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-#log-box { grid-area: log; margin-top: 4px; }
-#log { height: 120px; }
+/* Battle log: a pop-up opened with the 📜 Log button in the game bar (bottom left; chat is bottom right). */
+#log-box {
+  position: fixed; left: 14px; bottom: 14px; width: 400px; max-width: calc(100vw - 28px); z-index: 950; margin: 0;
+  display: flex; flex-direction: column; box-shadow: 3px 3px 0 rgba(0, 0, 0, .35);
+}
+#log-box .box-title { display: flex; align-items: center; }
+#log-box .win-x { margin-left: auto; cursor: pointer; font-size: 14px; padding: 0 2px; }
+#log { height: min(320px, 50vh); }
+#log-toggle.on { background: #cfe0c6; box-shadow: inset 1px 1px 2px rgba(0, 0, 0, .25); }
+#log-badge { display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 4px; background: var(--danger); color: #fff; font-size: 10px; text-align: center; }
+
+/* In a match the whole screen fits the window: no page scrolling. The battlefield takes
+   whatever height is left after the hand, and its cards shrink to fit (fitSide). */
+body.in-game { padding: 0; height: 100vh; overflow: hidden; }
+body.in-game #page { height: 100vh; display: flex; flex-direction: column; border-top: 0; border-bottom: 0; box-shadow: none; }
+body.in-game #content { flex: 1 1 0; min-height: 0; padding: 4px 8px 0; display: flex; flex-direction: column; }
+body.in-game #game-screen { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+body.in-game #game-bar { margin: 0 0 4px; }
+body.in-game #arena {
+  flex: 1 1 0; min-height: 0; padding: 0 0 6px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "hint players" "stage players" "hand side";
+}
+body.in-game #arena #hint { margin-bottom: 6px; }
+body.in-game #arena #stage { display: flex; flex-direction: column; min-height: 0; margin-bottom: 6px; }
+body.in-game #stage-body { flex: 1 1 0; height: auto; min-height: 0; }
+body.in-game #arena #players { align-self: stretch; min-height: 0; overflow-y: auto; }
+body.in-game #side-panel { min-height: 0; }
+body.in-game #card-detail { flex: 1 1 0; min-height: 0; padding: 6px; }
+body.in-game #card-detail .detail-card { width: 128px; }
+body.in-game #card-detail .detail-card .cart { height: 84px; }
+body.in-game #footer { padding: 3px 8px; }
 
 /* Pray (left) and Discard (right), just above the hand */
 #hand-actions { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin-bottom: 6px; }
